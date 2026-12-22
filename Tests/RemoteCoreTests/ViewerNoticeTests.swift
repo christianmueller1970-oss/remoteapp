@@ -45,3 +45,72 @@ import Testing
     late.hostStatus(.busy)
     #expect(late.text == nil)
 }
+
+// MARK: - Unterbruch über einem stehenden Bild
+
+@Test func interruptionDimsThePictureAndClearsWhenItReturns() {
+    var notice = ViewerNotice()
+    notice.pictureStarted()
+    #expect(!notice.dimsPicture)
+    notice.interrupted()
+    #expect(notice.dimsPicture)
+    #expect(notice.text?.isEmpty == false)
+    #expect(!notice.offersRetry)
+    notice.pictureStarted()
+    #expect(notice.text == nil)
+    #expect(!notice.dimsPicture)
+}
+
+@Test func beforeTheFirstPictureThereIsNothingToDim() {
+    var notice = ViewerNotice()
+    notice.hostStatus(.awaitingConfirmation)
+    notice.interrupted()
+    notice.gaveUp()
+    #expect(notice.text == HostStatus.awaitingConfirmation.viewerMessage)
+    #expect(!notice.dimsPicture)
+    #expect(!notice.offersRetry)
+}
+
+@Test func givingUpOffersTheRetryAndARetryTakesItAway() {
+    var notice = ViewerNotice()
+    notice.pictureStarted()
+    notice.interrupted()
+    let retrying = notice.text
+    notice.gaveUp()
+    #expect(notice.offersRetry)
+    #expect(notice.dimsPicture)
+    #expect(notice.text != retrying)
+    // «Erneut verbinden» gewählt.
+    notice.interrupted()
+    #expect(!notice.offersRetry)
+    #expect(notice.text == retrying)
+    notice.pictureStarted()
+    #expect(notice.text == nil)
+    #expect(!notice.dimsPicture)
+}
+
+@Test func duringARetryTheHostsPromptShowsOverTheDimmedPicture() {
+    var notice = ViewerNotice()
+    notice.pictureStarted()
+    notice.interrupted()
+    notice.hostStatus(.awaitingConfirmation)
+    #expect(notice.text == HostStatus.awaitingConfirmation.viewerMessage)
+    #expect(notice.dimsPicture)
+}
+
+@Test func aDismissalDuringARetryReplacesTheNoticeForGood() {
+    var notice = ViewerNotice()
+    notice.pictureStarted()
+    notice.interrupted()
+    notice.hostStatus(.noAnswer)
+    notice.connectionEnded(reason: HostStatus.noAnswer.viewerMessage)
+    #expect(notice.text == HostStatus.noAnswer.viewerMessage)
+    #expect(notice.dimsPicture)
+    #expect(!notice.offersRetry)
+    // Danach ändert nichts mehr den Endgrund.
+    notice.interrupted()
+    notice.gaveUp()
+    notice.pictureStarted()
+    #expect(notice.text == HostStatus.noAnswer.viewerMessage)
+    #expect(!notice.offersRetry)
+}

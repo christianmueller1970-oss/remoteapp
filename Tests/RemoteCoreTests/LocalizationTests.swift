@@ -73,6 +73,12 @@ private enum Catalogs {
         // Zwischenablage
         "Zwischenablage mit dieser Gegenstelle teilen",
         "Kopierter Text wird während einer Fernsteuerung in beide Richtungen ausgetauscht, wenn beide Macs das eingeschaltet haben. Passwörter, die ein Passwort-Manager als vertraulich kennzeichnet, werden nicht gesendet.",
+        // Neu verbinden
+        "Verbindung unterbrochen: Der Host antwortet nicht mehr",
+        "Eine andere Verbindung mit demselben Pairing-Schlüssel hat übernommen.",
+        "Verbindung unterbrochen, neuer Versuch …",
+        "Verbindung unterbrochen. Der andere Mac war nicht erreichbar.",
+        "Erneut verbinden",
     ]
     let changed = try Catalogs.entries().compactMap { entry -> String? in
         guard let german = entry.german else { return nil }

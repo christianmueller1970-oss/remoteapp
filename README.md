@@ -13,6 +13,7 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - Several peers, each with its own key and its own permissions
 - Optional confirmation prompt on the host before a peer may take control
 - Start at login, automatic updates (Sparkle)
+- The viewer reconnects on its own after a network outage: the last picture stays dimmed, it retries for one minute, then the window offers "Reconnect". An outage is only detected if the controlled Mac knows this feature too
 - Clear hints in the viewer and in the connect window when something is missing (confirmation on the host, Tailscale not connected)
 - The host waits for Tailscale and starts on its own, for example after the Mac restarts
 - Interface in English and German, following the system language of the Mac
@@ -25,6 +26,7 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - Only one viewer per host at a time
 - No access to the login or lock screen
 - No file transfer from the controlled Mac back, no folders, no audio; the shared clipboard carries plain text only, no images or formatting
+- An interrupted file transfer is not resumed after reconnecting; it has to be started again
 - macOS only, no other systems
 
 ## Requirements
@@ -83,6 +85,7 @@ swift run RemoteViewer 100.64.0.2 7444 --stats 10   # no window, measurements on
 - The app runs without a sandbox, because system-wide screen capture and input injection are not compatible with it.
 - Receiving files is a separate permission per peer, off by default. Files only go to the Downloads folder, never replace an existing file, are marked like a download (quarantine) and are never opened. There is no size limit except that 1 GB must remain free on the volume: a peer with this permission can fill most of the disk.
 - The shared clipboard is off by default and must be turned on on both Macs. While it is on, text copied on either Mac during a session reaches the other one. Entries that the copying app marks as confidential (as password managers do) are not sent; a password copied by hand cannot be recognized and is sent like any other text.
+- If a peer connects again while the host still considers its earlier session active, the new connection replaces the old one. To do so it must prove with its key that it is the same peer; a different peer gets "busy" and cannot end a running session. If the same key is used on two Macs, they can replace each other.
 - The code has not undergone an independent security review.
 
 ## Structure

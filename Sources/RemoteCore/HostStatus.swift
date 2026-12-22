@@ -10,6 +10,9 @@ public enum HostStatus: UInt8, Sendable, CaseIterable {
     case noAnswer = 3
     /// Es ist bereits ein anderer Viewer verbunden.
     case busy = 4
+    /// Dieselbe Gegenstelle hat sich neu verbunden und diese Verbindung abgelöst. Wer das liest, verbindet nicht
+    /// von selbst neu – sonst würfen sich zwei Macs mit demselben Schlüssel gegenseitig hinaus.
+    case replaced = 5
 
     /// Nach diesen Zuständen trennt der Host die Verbindung.
     public var isFinal: Bool { self != .awaitingConfirmation }
@@ -21,6 +24,7 @@ public enum HostStatus: UInt8, Sendable, CaseIterable {
         case .declined: localized("The connection was declined on the other Mac.")
         case .noAnswer: localized("Nobody responded to the prompt on the other Mac.")
         case .busy: localized("The other Mac is already being controlled by someone else.")
+        case .replaced: localized("Another connection with the same pairing key has taken over.")
         }
     }
 

@@ -20,6 +20,10 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var connection: NWConnection?
     /// Viewer mit gültigem Schlüssel, der noch auf Nachweis oder Bestätigung wartet. Bekommt weder Bild noch Eingabe.
     private var candidate: NWConnection?
+    /// Verbindung mit gültigem Schlüssel, die bei besetztem Platz noch belegen muss, dass sie dieselbe
+    /// Gegenstelle ist wie der verbundene Viewer. Bekommt weder Bild noch Eingabe.
+    private var challenger: NWConnection?
+    private var challengerIncoming = FrameDecoder()
     private var stream: SCStream?
     private var encoder: VTCompressionSession?
     /// Rückstau-Steuerung; hält bei vollem Socket das neueste Bild zurück statt es zu verlieren.
@@ -45,6 +49,8 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     /// Viewer sie angekündigt hat.
     private var clipboardAllowed = false
     private var clipboard: ClipboardBridge?
+    /// Schickt dem verbundenen Viewer das Lebenszeichen; läuft nur während einer Sitzung.
+    private var heartbeat: DispatchSourceTimer?
 
     private let listenHost: String
     private let peers: [HostPeer]
@@ -69,7 +75,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         self.peers = peers
         self.filesDirectory = filesDirectory
             ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        let parameters = PairingTransport.parameters(credentials: peers.map(\.credential))
+        let parameters = PairingTransport.parameters(credentials: peers.map(\.credential), dropsDeadPeer: true)
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(address), port: nwPort)
         parameters.allowLocalEndpointReuse = true
         listener = try NWListener(using: parameters)
@@ -99,6 +105,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 pending.cancel()
             }
             self.candidate?.cancel()
+            self.challenger?.cancel()
             self.connection?.cancel()
             self.emit(.stopped)
         }
@@ -127,9 +134,19 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             switch state {
             case .ready:
                 // Erst jetzt ist der TLS-Handshake durch, die Gegenstelle kennt also den Pairing-Schlüssel.
-                guard self.connection !== newConnection, self.candidate !== newConnection else { return }
+                guard self.connection !== newConnection, self.candidate !== newConnection,
+                      self.challenger !== newConnection
+                else { return }
                 self.pendingConnections[id] = nil
-                guard self.slot.authenticate(id) else {
+                switch self.slot.authenticate(id, canProve: PairingTransport.supportsPeerProof(newConnection)) {
+                case .viewer:
+                    break
+                case .challenger:
+                    // Eine frühere wartende Verbindung ist damit hinfällig; es ist die, die hier noch steht.
+                    self.challenger?.cancel()
+                    self.awaitChallengerProof(from: newConnection)
+                    return
+                case .rejected:
                     self.log("Second viewer rejected: \(newConnection.endpoint)")
                     self.dismiss(newConnection, with: .busy)
                     return
@@ -173,6 +190,18 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         receiveProof(from: viewer)
     }
 
+    /// Kennung aus dem ersten Rahmen eines Viewers – nur, wenn es ein gültiger Nachweis für genau diese
+    /// TLS-Sitzung ist und die Gegenstelle diesen Mac steuern darf.
+    private func provenIdentity(in frame: Frame, from viewer: NWConnection) -> String? {
+        guard frame.type == .peerProof,
+              let proof = try? PeerProof(decoding: frame.payload),
+              let secret = PairingTransport.sessionSecret(of: viewer),
+              let peer = peers.first(where: { $0.credential.identity == proof.identity }),
+              proof.isValid(key: peer.credential.key, sessionSecret: secret)
+        else { return nil }
+        return proof.identity
+    }
+
     private func receiveProof(from viewer: NWConnection) {
         viewer.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self, self.candidate === viewer else { return }
@@ -180,17 +209,12 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 self.incoming.append(data)
                 do {
                     if let frame = try self.incoming.next() {
-                        guard frame.type == .peerProof,
-                              let proof = try? PeerProof(decoding: frame.payload),
-                              let secret = PairingTransport.sessionSecret(of: viewer),
-                              let peer = self.peers.first(where: { $0.credential.identity == proof.identity }),
-                              proof.isValid(key: peer.credential.key, sessionSecret: secret)
-                        else {
+                        guard let identity = self.provenIdentity(in: frame, from: viewer) else {
                             self.log("Invalid peer proof, rejected: \(viewer.endpoint)")
                             viewer.cancel()
                             return
                         }
-                        self.admit(viewer, provenIdentity: proof.identity)
+                        self.admit(viewer, provenIdentity: identity)
                         return
                     }
                 } catch {
@@ -205,6 +229,77 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 self.receiveProof(from: viewer)
             }
         }
+    }
+
+    // MARK: - Ablösen
+
+    /// Der Platz ist besetzt. Die neue Verbindung bekommt dieselbe kurze Frist für ihren Nachweis wie jede
+    /// andere; bis dahin bleibt der verbundene Viewer unberührt.
+    private func awaitChallengerProof(from viewer: NWConnection) {
+        challenger = viewer
+        challengerIncoming = FrameDecoder()
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.challenger === viewer else { return }
+            self.log("No peer proof received: \(viewer.endpoint)")
+            viewer.cancel()
+        }
+        receiveChallengerProof(from: viewer)
+    }
+
+    private func receiveChallengerProof(from viewer: NWConnection) {
+        viewer.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self, self.challenger === viewer else { return }
+            if let data {
+                self.challengerIncoming.append(data)
+                do {
+                    if let frame = try self.challengerIncoming.next() {
+                        guard let identity = self.provenIdentity(in: frame, from: viewer) else {
+                            self.log("Invalid peer proof, rejected: \(viewer.endpoint)")
+                            viewer.cancel()
+                            return
+                        }
+                        self.resolveChallenge(of: viewer, provenIdentity: identity)
+                        return
+                    }
+                } catch {
+                    self.log("Invalid data stream from viewer: \(error)")
+                    viewer.cancel()
+                    return
+                }
+            }
+            if isComplete || error != nil {
+                viewer.cancel()
+            } else {
+                self.receiveChallengerProof(from: viewer)
+            }
+        }
+    }
+
+    /// Dieselbe Gegenstelle löst ihre eigene, vermutlich hängengebliebene Verbindung ab; jede andere bekommt
+    /// «besetzt». Die neue Verbindung durchläuft danach die Zulassung von vorn, samt einer allfälligen Rückfrage.
+    private func resolveChallenge(of viewer: NWConnection, provenIdentity: String) {
+        let id = ObjectIdentifier(viewer)
+        challenger = nil
+        switch slot.resolveChallenge(id, provenIdentity: provenIdentity) {
+        case .rejected:
+            log("Second viewer rejected: \(viewer.endpoint)")
+            dismiss(viewer, with: .busy)
+            return
+        case .admitted:
+            // Die alte Verbindung ist inzwischen von selbst zu Ende gegangen; es gibt nichts abzulösen.
+            break
+        case .replaced:
+            if let displaced = connection {
+                log("Same peer reconnected, replacing its previous connection: \(displaced.endpoint)")
+                // Erst aufräumen (Tasten loslassen, Aufnahme stoppen), dann der alten Verbindung den Grund sagen.
+                endSession()
+                dismiss(displaced, with: .replaced)
+            }
+        }
+        candidate = viewer
+        incoming = challengerIncoming
+        challengerIncoming = FrameDecoder()
+        admit(viewer, provenIdentity: provenIdentity)
     }
 
     private var awaitingConfirmation = false
@@ -267,6 +362,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         guard candidate === viewer else { return }
         candidate = nil
         connection = viewer
+        slot.activated(ObjectIdentifier(viewer), provenIdentity: provenIdentity)
         gate.reset()
         needsKeyframe = true
         emit(.viewerConnected(endpoint: "\(viewer.endpoint)", peer: peerName))
@@ -285,6 +381,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private func prepareExtras(for viewer: NWConnection, filesAllowed: Bool, clipboardAllowed: Bool) {
         pendingFileBytes = 0
         self.clipboardAllowed = false
+        stopHeartbeat()
         guard PairingTransport.supportsPeerProof(viewer) else { return }
         self.clipboardAllowed = clipboardAllowed
         let directory = filesAllowed ? filesDirectory : nil
@@ -295,11 +392,30 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         if directory != nil {
             fileQueue.async { sink.removeLeftovers() }
         }
-        var capabilities: HostCapabilities = directory != nil ? [.fileTransfer] : []
+        var capabilities: HostCapabilities = directory != nil ? [.fileTransfer, .heartbeat] : [.heartbeat]
         if clipboardAllowed { capabilities.insert(.clipboard) }
         viewer.send(
             content: Frame(type: .hostCapabilities, payload: capabilities.encoded()).encoded(),
             completion: .contentProcessed { _ in })
+        startHeartbeat(for: viewer)
+    }
+
+    /// Das Lebenszeichen geht am Rückstau vorbei: Es ist winzig und soll auch dann hinaus, wenn Bilder warten.
+    private func startHeartbeat(for viewer: NWConnection) {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(Heartbeat.interval), repeating: .seconds(Heartbeat.interval))
+        let data = Heartbeat.frame.encoded()
+        timer.setEventHandler { [weak self] in
+            guard let self, self.connection === viewer else { return }
+            viewer.send(content: data, completion: .contentProcessed { _ in })
+        }
+        heartbeat = timer
+        timer.resume()
+    }
+
+    private func stopHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = nil
     }
 
     /// Der Viewer hat gesagt, was er mitmacht. Erst jetzt – beide Seiten wollen es – beginnt der Abgleich der
@@ -363,7 +479,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         case .clipboard:
                             // Ohne laufenden Abgleich (kein Recht, nicht angekündigt) wird der Inhalt verworfen.
                             self.clipboard?.receive(frame.payload)
-                        case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply:
+                        case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply, .heartbeat:
                             break  // Hat auf dem Rückkanal nichts verloren.
                         }
                     }
@@ -389,7 +505,17 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             candidate = nil
             awaitingConfirmation = false
         }
+        if challenger === ended {
+            challenger = nil
+        }
         guard wasViewer, connection === ended else { return }
+        endSession()
+    }
+
+    /// Beendet die laufende Sitzung: nichts bleibt gedrückt, nichts halb geschrieben, die Aufnahme stoppt.
+    /// Die Verbindung selbst schliesst der Aufrufer.
+    private func endSession() {
+        guard connection != nil else { return }
         emit(.viewerDisconnected)
         connection = nil
         injector.releaseAll()
@@ -402,6 +528,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         clipboard?.stop()
         clipboard = nil
         clipboardAllowed = false
+        stopHeartbeat()
         gate.reset()
         let oldStream = stream
         stream = nil

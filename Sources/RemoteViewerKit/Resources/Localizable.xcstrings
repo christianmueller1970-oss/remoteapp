@@ -52,6 +52,16 @@
         }
       }
     },
+    "Connection interrupted: the host has stopped responding": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung unterbrochen: Der Host antwortet nicht mehr"
+          }
+        }
+      }
+    },
     "Connection lost (wrong pairing key, or this peer may not control the Mac): %@": {
       "localizations": {
         "de": {
@@ -138,6 +148,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auf dem anderen Mac ist nicht genug Platz für «%@»."
+          }
+        }
+      }
+    },
+    "Reconnect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut verbinden"
           }
         }
       }

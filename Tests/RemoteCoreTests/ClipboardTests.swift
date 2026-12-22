@@ -39,6 +39,14 @@ private func snapshot(_ count: Int, _ text: String?, confidential: Bool = false)
     #expect(ViewerCapabilities(decoding: Data([0xFF, 9])).contains(.clipboard))
 }
 
+@Test func capabilitiesCarryTheHeartbeatBit() {
+    #expect(HostCapabilities.heartbeat.encoded() == Data([4]))
+    #expect(HostCapabilities(decoding: Data([4])).contains(.heartbeat))
+    // Host 0.6.0 kündigt höchstens Dateien und Zwischenablage an: kein Lebenszeichen.
+    #expect(!HostCapabilities(decoding: HostCapabilities([.clipboard, .fileTransfer]).encoded()).contains(.heartbeat))
+    #expect(!HostCapabilities(decoding: Data()).contains(.heartbeat))
+}
+
 @Test func markedPasswordsAreRecognised() {
     #expect(Clipboard.isConfidential(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
     #expect(Clipboard.isConfidential(types: ["org.nspasteboard.TransientType"]))

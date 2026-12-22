@@ -16,6 +16,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Oberfläche auf Deutsch und Englisch, je nach Systemsprache des Mac
 - Dateien an den gesteuerten Mac senden, indem man sie auf das Viewer-Fenster zieht – nur, wenn dieser Mac es der Gegenstelle erlaubt hat
 - Gemeinsame Zwischenablage für reinen Text in beide Richtungen, solange das Viewer-Fenster aktiv ist – nur, wenn beide Macs sie füreinander eingeschaltet haben
+- Der Viewer verbindet sich nach einem Netzausfall von selbst neu: Das letzte Bild bleibt abgedunkelt stehen, eine Minute lang wird neu versucht, danach bietet das Fenster «Erneut verbinden» an. Erkannt wird ein Ausfall nur, wenn auch der gesteuerte Mac diese Funktion kennt
 - Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
 - Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
 
@@ -25,6 +26,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Nur ein Viewer gleichzeitig pro Host
 - Kein Zugriff auf den Anmelde- oder Sperrbildschirm
 - Keine Dateiübertragung vom gesteuerten Mac zurück, keine Ordner, kein Ton; die gemeinsame Zwischenablage überträgt nur reinen Text, keine Bilder und keine Formatierung
+- Eine unterbrochene Dateiübertragung wird nach dem Wiederverbinden nicht fortgesetzt; sie muss neu gestartet werden
 - Nur macOS, keine anderen Systeme
 
 ## Voraussetzungen
@@ -83,6 +85,7 @@ swift run RemoteViewer 100.64.0.2 7444 --stats 10   # ohne Fenster, nur Messwert
 - Die App läuft ohne Sandbox, weil systemweite Bildschirmaufnahme und Eingabe-Injektion sich nicht damit vertragen.
 - Dateien zu empfangen ist ein eigenes Recht je Gegenstelle, standardmässig aus. Dateien landen nur im Ordner «Downloads», ersetzen nie eine vorhandene Datei, werden wie ein Download gekennzeichnet (Quarantäne) und nie geöffnet. Eine Grössengrenze gibt es nicht, ausser dass 1 GB auf dem Volume frei bleiben muss: Eine Gegenstelle mit diesem Recht kann die Platte weitgehend füllen.
 - Die gemeinsame Zwischenablage ist standardmässig aus und muss auf beiden Macs eingeschaltet werden. Solange sie an ist, gelangt Text, der während einer Sitzung auf einem der Macs kopiert wird, auf den anderen. Einträge, die die kopierende App als vertraulich kennzeichnet (so machen es Passwort-Manager), werden nicht gesendet; ein von Hand kopiertes Passwort lässt sich nicht erkennen und geht hinaus wie jeder andere Text.
+- Verbindet sich eine Gegenstelle erneut, während ihre frühere Sitzung am Host noch als aktiv gilt, löst die neue Verbindung die alte ab. Dafür muss sie sich mit ihrem Schlüssel als dieselbe Gegenstelle ausweisen; eine andere Gegenstelle bekommt «besetzt» und kann keine laufende Sitzung beenden. Wird derselbe Schlüssel auf zwei Macs benutzt, können sich diese gegenseitig ablösen.
 - Der Code hat keine unabhängige Sicherheitsprüfung durchlaufen.
 
 ## Aufbau

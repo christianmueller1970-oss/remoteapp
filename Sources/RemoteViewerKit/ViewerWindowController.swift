@@ -225,7 +225,22 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         55: .command, 54: .command, 57: .capsLock, 63: .function,
     ]
 
-    private let receiver: StreamReceiver
+    /// Die laufende Verbindung. Nach einem Unterbruch wird sie ersetzt; das Fenster bleibt.
+    private var receiver: StreamReceiver
+    private let makeReceiver: () -> StreamReceiver
+    /// Zählt die Verbindungen dieses Fensters. Was eine frühere noch meldet, wird übergangen.
+    private var generation = 0
+    /// Verbindet das Fenster nach einem Unterbruch von selbst neu?
+    private let reconnects: Bool
+    private var policy = ReconnectPolicy()
+    /// Zwischen zwei Verbindungen oder während eines Neuversuchs: Das Bild steht, es lebt nicht.
+    private var interrupted = false
+    /// Hat der Host auf den laufenden Neuversuch schon geantwortet?
+    private var attemptAnswered = false
+    private var retryWork: DispatchWorkItem?
+    private var attemptTimeout: DispatchWorkItem?
+    /// Das erste Bild einer neuen Verbindung beginnt den Dekoder frisch; bis dahin bleibt das alte Bild stehen.
+    private var flushBeforeNextPicture = false
     private let title: String
     private var window: NSWindow?
     private let videoView = VideoView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
@@ -246,7 +261,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     private var shortcutFilter = ViewerShortcutFilter()
     /// Mitteilung des Host mittig im Fenster, solange kein Bild kommt.
     private let notice = NSTextField(wrappingLabelWithString: "")
-    private var noticeState = ViewerNotice() { didSet { showNotice(noticeState.text) } }
+    private var noticeState = ViewerNotice() { didSet { showNotice() } }
+    /// Dunkelt das stehende Bild ab, solange die Verbindung unterbrochen ist.
+    private let dimView = NSView()
+    private let retryButton = NSButton(title: "", target: nil, action: nil)
     /// Was der Host anbietet; `nil`, solange er nichts dazu gesagt hat (ältere Fassung).
     private var hostCapabilities: HostCapabilities?
     /// Leiste unten im Fenster: Fortschritt und Ergebnis gesendeter Dateien.
@@ -255,19 +273,25 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     private let transferCancel = NSButton(title: "", target: nil, action: nil)
     private var transferHide: DispatchWorkItem?
 
-    /// Ursprünglicher gemeinsamer Schlüssel (Kommandozeile).
+    /// Ursprünglicher gemeinsamer Schlüssel (Kommandozeile). Verbindet nach einem Unterbruch nicht von selbst neu.
     public convenience init(host: String, port: UInt16, key: Data) {
         self.init(
             host: host, port: port,
-            credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key))
+            credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key),
+            reconnects: false)
     }
 
     /// `sharesClipboard`: Dieser Mac teilt mit dieser Gegenstelle die Zwischenablage (wirkt nur, wenn der Host
-    /// es ebenfalls tut).
+    /// es ebenfalls tut). `reconnects`: Nach einem Unterbruch stellt das Fenster die Verbindung selbst wieder her.
     public init(
-        host: String, port: UInt16, credential: PairingCredential, peerName: String? = nil, sharesClipboard: Bool = false
+        host: String, port: UInt16, credential: PairingCredential, peerName: String? = nil,
+        sharesClipboard: Bool = false, reconnects: Bool = true
     ) {
-        receiver = StreamReceiver(host: host, port: port, credential: credential, sharesClipboard: sharesClipboard)
+        makeReceiver = {
+            StreamReceiver(host: host, port: port, credential: credential, sharesClipboard: sharesClipboard)
+        }
+        receiver = makeReceiver()
+        self.reconnects = reconnects
         title = peerName.map { "RemoteViewer – \($0) (\(host):\(port))" } ?? "RemoteViewer – \(host):\(port)"
         zoomDefaultsKey = "viewerZoom.\(host):\(port)"
     }
@@ -290,6 +314,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         addZoomControl(to: window)
         videoView.onViewportChange = { [weak self] in self?.syncZoomControl() }
         videoView.onZoomStep = { [weak self] larger in self?.stepZoom(larger: larger) }
+        addDimView()
         addNotice()
         addTransferBar()
         videoView.onFileDrag = { [weak self] in self?.acceptsFiles() ?? false }
@@ -305,45 +330,14 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         self.window = window
         NSApp.activate()
 
-        receiver.onFormat = { [weak self] dimensions in
-            DispatchQueue.main.async { self?.apply(dimensions) }
-        }
-        receiver.onSample = { [weak self] sampleBuffer in
-            // Der Puffer wird nach der Übergabe vom Empfänger nicht mehr angefasst.
-            nonisolated(unsafe) let sampleBuffer = sampleBuffer
-            DispatchQueue.main.async { self?.show(sampleBuffer) }
-        }
-        receiver.onWaiting = { [weak self] reason in
-            // Kein Ende: Sobald wieder Bilder kommen, überschreibt die Statuszeile den Titel von selbst.
-            DispatchQueue.main.async {
-                self?.window?.title = "RemoteViewer – \(reason)"
-                viewerLog(reason)
+        // Während eines Unterbruchs gehen keine Eingaben hinaus: Sie würden sich nicht aufstauen, aber auch
+        // nichts bewirken, und nach dem Wiederverbinden soll nichts nachgeholt werden.
+        videoView.onInput = { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, !self.interrupted else { return }
+                self.receiver.send(event)
             }
         }
-        receiver.onHostStatus = { [weak self] status in
-            DispatchQueue.main.async {
-                self?.noticeState.hostStatus(status)
-                self?.window?.title = "RemoteViewer – \(status.viewerMessage)"
-                viewerLog(status.viewerMessage)
-            }
-        }
-        receiver.onCapabilities = { [weak self] capabilities in
-            DispatchQueue.main.async { self?.hostCapabilities = capabilities }
-        }
-        receiver.onFileEvent = { [weak self] event in
-            DispatchQueue.main.async { self?.showTransfer(event) }
-        }
-        receiver.onEnd = { [weak self] reason in
-            DispatchQueue.main.async {
-                self?.ended = true
-                self?.hideTransfer()
-                self?.noticeState.connectionEnded(reason: reason)
-                self?.window?.title = "RemoteViewer – \(reason)"
-                viewerLog(reason)
-            }
-        }
-        let receiver = receiver
-        videoView.onInput = { receiver.send($0) }
         // Ein lokaler Monitor sieht auch Tasten, die AppKit sonst verschluckt (z. B. keyUp bei gehaltenem Cmd).
         // Solange das Fenster aktiv ist, gehen alle Tasten an den Host. Systemkürzel wie Cmd-Tab
         // fängt macOS vorher ab; die erreichen den Host nicht.
@@ -361,12 +355,146 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             MainActor.assumeIsolated { self?.reportStatus() }
         }
         viewerLog("Connecting to \(title) …")
+        connect()
+    }
+
+    // MARK: - Verbindung
+
+    /// Verdrahtet den aktuellen Empfänger mit dem Fenster und baut die Verbindung auf.
+    private func connect() {
+        generation += 1
+        let generation = generation
+        attemptAnswered = false
+        /// Führt `body` auf dem Hauptthread aus – aber nur, solange diese Verbindung noch die aktuelle ist.
+        let deliver: @Sendable (@escaping @MainActor @Sendable (ViewerWindowController) -> Void) -> Void = { [weak self] body in
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation else { return }
+                body(self)
+            }
+        }
+        receiver.onFormat = { dimensions in
+            deliver { $0.apply(dimensions) }
+        }
+        receiver.onSample = { sampleBuffer in
+            // Der Puffer wird nach der Übergabe vom Empfänger nicht mehr angefasst.
+            nonisolated(unsafe) let sampleBuffer = sampleBuffer
+            deliver { $0.show(sampleBuffer) }
+        }
+        receiver.onWaiting = { reason in
+            // Kein Ende: Sobald wieder Bilder kommen, überschreibt die Statuszeile den Titel von selbst.
+            deliver {
+                $0.window?.title = "RemoteViewer – \(reason)"
+                viewerLog(reason)
+            }
+        }
+        receiver.onHostStatus = { status in
+            deliver {
+                $0.attemptAnswered = true
+                // Während der Rückfrage am Host läuft noch keine Überwachung der Verbindung: Fällt das Netz
+                // jetzt erneut aus, hinge der Neuversuch sonst ohne Ende.
+                if status == .awaitingConfirmation, $0.interrupted {
+                    $0.limitAttempt(to: ReconnectPolicy.confirmationTimeout, onlyIfUnanswered: false)
+                }
+                $0.noticeState.hostStatus(status)
+                $0.window?.title = "RemoteViewer – \(status.viewerMessage)"
+                viewerLog(status.viewerMessage)
+            }
+        }
+        receiver.onCapabilities = { capabilities in
+            deliver {
+                $0.attemptAnswered = true
+                $0.hostCapabilities = capabilities
+            }
+        }
+        receiver.onFileEvent = { event in
+            deliver { $0.showTransfer(event) }
+        }
+        receiver.onEnd = { end, reason in
+            deliver { $0.connectionEnded(end, reason: reason) }
+        }
         receiver.start()
-        receiver.setClipboardActive(window.isKeyWindow)
+        receiver.setClipboardActive(window?.isKeyWindow ?? false)
+    }
+
+    /// Die Verbindung – die erste oder ein Neuversuch – ist zu Ende: neu versuchen, aufgeben oder stehen bleiben.
+    private func connectionEnded(_ end: ConnectionEnd, reason: String) {
+        attemptTimeout?.cancel()
+        attemptTimeout = nil
+        // Was an der Verbindung hing, ist weg; der Host hat beim Ende alles losgelassen.
+        hideTransfer()
+        hostCapabilities = nil
+        pressedKeys = []
+        shortcutFilter.reset()
+        viewerLog(reason)
+        switch reconnects ? policy.connectionEnded(end, at: .now) : .stop {
+        case .retry(let delay):
+            interrupted = true
+            noticeState.interrupted()
+            window?.title = "\(title) – \(noticeState.text ?? reason)"
+            viewerLog("Reconnecting in \(delay)")
+            let work = DispatchWorkItem { [weak self] in self?.reconnect() }
+            retryWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds(delay), execute: work)
+        case .giveUp:
+            interrupted = true
+            noticeState.gaveUp()
+            window?.title = "\(title) – \(noticeState.text ?? reason)"
+            viewerLog("Giving up reconnecting")
+        case .stop:
+            ended = true
+            noticeState.connectionEnded(reason: reason)
+            window?.title = "RemoteViewer – \(reason)"
+        }
+    }
+
+    /// Ersetzt den Empfänger durch einen neuen und verbindet. Das Fenster und das letzte Bild bleiben.
+    private func reconnect() {
+        retryWork = nil
+        guard !ended, window != nil else { return }
+        receiver.cancel()
+        receiver = makeReceiver()
+        flushBeforeNextPicture = true
+        viewerLog("Reconnecting to \(title) …")
+        connect()
+        // Über Tailscale meldet das System einen unerreichbaren Host nicht von selbst: Antwortet er nicht
+        // innert der Frist, gilt der Versuch als gescheitert.
+        limitAttempt(to: ReconnectPolicy.connectTimeout, onlyIfUnanswered: true)
+    }
+
+    /// Bricht den laufenden Neuversuch nach `duration` ab, falls bis dahin kein Bild da ist.
+    /// `onlyIfUnanswered`: nur, wenn der Host bis dahin gar nichts von sich hören liess.
+    private func limitAttempt(to duration: Duration, onlyIfUnanswered: Bool) {
+        attemptTimeout?.cancel()
+        let generation = generation
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == generation, self.interrupted, !self.ended,
+                  !(onlyIfUnanswered && self.attemptAnswered)
+            else { return }
+            self.receiver.cancel()
+            // Was dieser Versuch noch melden könnte, zählt nicht mehr.
+            self.generation += 1
+            self.connectionEnded(.lost, reason: "No answer from the host, attempt abandoned")
+        }
+        attemptTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.seconds(duration), execute: timeout)
+    }
+
+    /// «Erneut verbinden» nach dem Aufgeben: eine neue Folge von Versuchen, der erste sofort.
+    @objc private func retryRequested() {
+        guard !ended, noticeState.offersRetry else { return }
+        policy.retryRequested(at: .now)
+        noticeState.interrupted()
+        window?.title = "\(title) – \(noticeState.text ?? "")"
+        window?.makeFirstResponder(videoView)
+        reconnect()
+    }
+
+    private static func seconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
     private func reportStatus() {
-        guard !ended else { return }
+        guard !ended, !interrupted else { return }
         let stats = receiver.takeStats()
         let renderer = videoView.displayLayer.sampleBufferRenderer
         let kilobits = stats.bytes * 8 / 1000
@@ -388,6 +516,20 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Mitteilung des Host
 
+    private func addDimView() {
+        dimView.wantsLayer = true
+        dimView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        dimView.isHidden = true
+        dimView.translatesAutoresizingMaskIntoConstraints = false
+        videoView.addSubview(dimView)
+        NSLayoutConstraint.activate([
+            dimView.leadingAnchor.constraint(equalTo: videoView.leadingAnchor),
+            dimView.trailingAnchor.constraint(equalTo: videoView.trailingAnchor),
+            dimView.topAnchor.constraint(equalTo: videoView.topAnchor),
+            dimView.bottomAnchor.constraint(equalTo: videoView.bottomAnchor),
+        ])
+    }
+
     private func addNotice() {
         notice.font = .systemFont(ofSize: 17, weight: .medium)
         notice.textColor = .white
@@ -400,11 +542,26 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             notice.centerYAnchor.constraint(equalTo: videoView.centerYAnchor),
             notice.widthAnchor.constraint(lessThanOrEqualTo: videoView.widthAnchor, multiplier: 0.8),
         ])
+        retryButton.title = localized("Reconnect")
+        retryButton.bezelStyle = .rounded
+        retryButton.target = self
+        retryButton.action = #selector(retryRequested)
+        // Der Fokus bleibt beim Bild, sonst gingen Tasten nicht mehr an den Host.
+        retryButton.refusesFirstResponder = true
+        retryButton.isHidden = true
+        retryButton.translatesAutoresizingMaskIntoConstraints = false
+        videoView.addSubview(retryButton)
+        NSLayoutConstraint.activate([
+            retryButton.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
+            retryButton.topAnchor.constraint(equalTo: notice.bottomAnchor, constant: 14),
+        ])
     }
 
-    private func showNotice(_ text: String?) {
-        notice.stringValue = text ?? ""
-        notice.isHidden = text == nil
+    private func showNotice() {
+        notice.stringValue = noticeState.text ?? ""
+        notice.isHidden = noticeState.text == nil
+        dimView.isHidden = !noticeState.dimsPicture
+        retryButton.isHidden = !noticeState.offersRetry
     }
 
     // MARK: - Dateien senden
@@ -440,7 +597,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
 
     /// Beim Hineinziehen: Geht es nicht, steht in der Leiste, warum.
     private func acceptsFiles() -> Bool {
-        if ended || dimensions == nil {
+        if ended || interrupted || dimensions == nil {
             showTransfer(text: FileTransferText.notConnected, running: false)
         } else if let hostCapabilities {
             if hostCapabilities.contains(.fileTransfer) { return true }
@@ -572,6 +729,8 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
 
     private func forwardKey(type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
         guard window?.isKeyWindow == true else { return false }
+        // Während eines Unterbruchs gehen Tasten weder an den Host noch an diesen Mac.
+        guard !interrupted else { return true }
         // Darstellung umschalten: bleibt beim Viewer, geht nicht an den Host.
         if type != .flagsChanged {
             switch shortcutFilter.decide(
@@ -623,6 +782,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         keyMonitor = nil
         statsTimer?.invalidate()
         statsTimer = nil
+        retryWork?.cancel()
+        retryWork = nil
+        attemptTimeout?.cancel()
+        attemptTimeout = nil
         ended = true
         videoView.onInput = nil
         // Trennen lässt den Host alles loslassen, was noch gedrückt war.
@@ -632,12 +795,24 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     }
 
     private func apply(_ newDimensions: CMVideoDimensions) {
-        guard dimensions?.width != newDimensions.width || dimensions?.height != newDimensions.height,
-              let window
-        else { return }
+        guard let window, !ended else { return }
+        // Der Host schickt Bild – zum ersten Mal oder wieder: Eine Folge von Neuversuchen ist damit zu Ende.
+        attemptAnswered = true
+        policy.pictureStarted()
+        if interrupted {
+            interrupted = false
+            viewerLog("Picture is back")
+        }
+        if flushBeforeNextPicture {
+            flushBeforeNextPicture = false
+            videoView.displayLayer.sampleBufferRenderer.flush()
+            waitingForKeyframe = false
+            lastRendererError = nil
+        }
+        noticeState.pictureStarted()
+        guard dimensions?.width != newDimensions.width || dimensions?.height != newDimensions.height else { return }
         dimensions = newDimensions
         viewerLog("Video format received: \(newDimensions.width)×\(newDimensions.height) px")
-        noticeState.pictureStarted()
         videoView.setVideoSize(CGSize(width: Int(newDimensions.width), height: Int(newDimensions.height)))
         // Zuletzt für diese Gegenstelle gewählte Darstellung; ohne Angabe: einpassen.
         let stored = UserDefaults.standard.double(forKey: zoomDefaultsKey)

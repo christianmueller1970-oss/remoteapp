@@ -28,9 +28,24 @@ public enum PairingTransport {
     /// beherrschen. Ältere Fassungen kennen sie nicht; dann wird nichts ausgehandelt und alles läuft wie bisher.
     public static let peerProofProtocol = "remoteapp-peer-proof-1"
 
+    /// Nach so vielen Sekunden ohne Bestätigung gesendeter Daten lässt das System die Verbindung fallen. Der Host
+    /// schickt alle 2 s ein Lebenszeichen; bleibt der Viewer weg, steht also fast sofort etwas Unbestätigtes aus.
+    public static let deadPeerDropSeconds = 10
+    /// Für Gegenseiten ohne Lebenszeichen (ältere Viewer): Nach so vielen Sekunden Ruhe fragt das System nach …
+    public static let keepaliveIdleSeconds = 5
+    /// … in diesem Abstand …
+    public static let keepaliveIntervalSeconds = 2
+    /// … und gibt nach so vielen unbeantworteten Nachfragen auf.
+    public static let keepaliveCount = 3
+
     /// Viewer: genau ein Schlüssel. Host: alle Schlüssel, die er annimmt.
     /// `announcesPeerProof: false` verhält sich wie die Fassungen vor dem Gegenstellen-Nachweis (für Tests).
-    public static func parameters(credentials: [PairingCredential], announcesPeerProof: Bool = true) -> NWParameters {
+    /// `dropsDeadPeer`: Das System beendet die Verbindung von selbst, wenn die Gegenseite verschwunden ist.
+    /// Für den Host – sonst hielte er die Sitzung eines Viewers, dessen Netz weg ist, noch minutenlang offen,
+    /// samt gedrückter Tasten und laufender Aufnahme.
+    public static func parameters(
+        credentials: [PairingCredential], announcesPeerProof: Bool = true, dropsDeadPeer: Bool = false
+    ) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
         if announcesPeerProof {
@@ -50,6 +65,13 @@ public enum PairingTransport {
 
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
+        if dropsDeadPeer {
+            tcp.connectionDropTime = deadPeerDropSeconds
+            tcp.enableKeepalive = true
+            tcp.keepaliveIdle = keepaliveIdleSeconds
+            tcp.keepaliveInterval = keepaliveIntervalSeconds
+            tcp.keepaliveCount = keepaliveCount
+        }
         return NWParameters(tls: tls, tcp: tcp)
     }
 

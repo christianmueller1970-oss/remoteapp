@@ -10,6 +10,12 @@ public final class StreamReceiver: @unchecked Sendable {
         public var frames = 0
         public var keyframes = 0
         public var bytes = 0
+        /// Empfangene Lebenszeichen des Host.
+        public var heartbeats = 0
+        /// Grösster Abstand zwischen zwei Empfängen, die in diesen Zeitraum fielen.
+        public var longestGap: Duration = .zero
+        /// Zeit seit dem letzten Empfang, gemessen beim Ablesen; `nil`, solange noch nichts angekommen ist.
+        public var quietFor: Duration?
     }
 
     private let queue = DispatchQueue(label: "net.funkwelt.remoteapp.viewer")
@@ -17,11 +23,19 @@ public final class StreamReceiver: @unchecked Sendable {
     private var decoder = FrameDecoder()
     private var format: CMVideoFormatDescription?
     private var stats = Stats()
+    /// Zeitpunkt des letzten Empfangs, gleich welcher Art.
+    private var lastReceived: ContinuousClock.Instant?
+    /// Wertet Stille als Unterbruch, sobald der Host ein Lebenszeichen angekündigt hat.
+    private var liveness = LivenessMonitor()
+    private var livenessTimer: DispatchSourceTimer?
+    /// Das Ende ist gemeldet. Was das System danach noch über die Verbindung sagt, zählt nicht ein zweites Mal.
+    private var ended = false
 
     public var onFormat: (@Sendable (CMVideoDimensions) -> Void)?
     public var onSample: (@Sendable (CMSampleBuffer) -> Void)?
-    /// Endgültiges Ende der Verbindung.
-    public var onEnd: (@Sendable (String) -> Void)?
+    /// Endgültiges Ende dieser Verbindung, genau einmal: die Art des Endes (für die Frage «neu versuchen?»)
+    /// und der Text dazu.
+    public var onEnd: (@Sendable (ConnectionEnd, String) -> Void)?
     /// Vorübergehender Wartezustand (z. B. Netz weg); die Verbindung kann von selbst wieder zustande kommen.
     public var onWaiting: (@Sendable (String) -> Void)?
     /// Der Host teilt mit, warum (noch) kein Bild kommt.
@@ -31,6 +45,9 @@ public final class StreamReceiver: @unchecked Sendable {
     public var onCapabilities: (@Sendable (HostCapabilities) -> Void)?
     /// Fortschritt und Ergebnis gesendeter Dateien.
     public var onFileEvent: (@Sendable (FileUploader.Event) -> Void)?
+    /// Was das System über den Zustand der Verbindung meldet (Pfad, Tragfähigkeit) – nur zum Messen und
+    /// Protokollieren, englisch wie alle Protokollzeilen.
+    public var onDiagnostic: (@Sendable (String) -> Void)?
     private var capabilities: HostCapabilities = []
     /// Dateien lesen läuft neben der Sitzung: Liegt die Quelle auf einem trägen Netzlaufwerk, dürfen weder Bild
     /// noch Eingabe noch der Abbruch hängen bleiben. `uploader` wird nur auf dieser Queue benutzt.
@@ -80,10 +97,25 @@ public final class StreamReceiver: @unchecked Sendable {
             case .ready: self?.sendPeerProof()
             case .waiting(let error): self?.onWaiting?(localized("Host not reachable, waiting: \(String(describing: error))"))
             case .failed(let error):
-                self?.onEnd?(localized(
-                    "Connection lost (wrong pairing key, or this peer may not control the Mac): \(String(describing: error))"))
+                // Hat der Host vorher abgesagt, erklärt die Absage das Ende, nicht der Fehler danach.
+                if let self, let dismissal = self.dismissal {
+                    self.finish(.dismissed(dismissal), dismissal.viewerMessage)
+                } else {
+                    self?.finish(.lost, localized(
+                        "Connection lost (wrong pairing key, or this peer may not control the Mac): \(String(describing: error))"))
+                }
             default: break
             }
+        }
+        connection.viabilityUpdateHandler = { [weak self] viable in
+            self?.onDiagnostic?("viable=\(viable)")
+        }
+        connection.betterPathUpdateHandler = { [weak self] better in
+            self?.onDiagnostic?("betterPath=\(better)")
+        }
+        connection.pathUpdateHandler = { [weak self] path in
+            let interfaces = path.availableInterfaces.map(\.name).joined(separator: ",")
+            self?.onDiagnostic?("path=\(path.status) interfaces=\(interfaces)")
         }
         connection.start(queue: queue)
         receive()
@@ -99,6 +131,8 @@ public final class StreamReceiver: @unchecked Sendable {
             self.onHostStatus = nil
             self.onCapabilities = nil
             self.onFileEvent = nil
+            self.onDiagnostic = nil
+            self.stopLivenessTimer()
             self.endUploads()
             self.connection.cancel()
         }
@@ -184,14 +218,21 @@ public final class StreamReceiver: @unchecked Sendable {
     public func takeStats() -> Stats {
         queue.sync {
             defer { stats = Stats() }
+            stats.quietFor = lastReceived.map { ContinuousClock.now - $0 }
             return stats
         }
     }
 
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
+            guard let self, !self.ended else { return }
             if let data {
+                let now = ContinuousClock.now
+                self.liveness.received(at: now)
+                if let last = self.lastReceived {
+                    self.stats.longestGap = max(self.stats.longestGap, now - last)
+                }
+                self.lastReceived = now
                 self.stats.bytes += data.count
                 self.decoder.append(data)
                 do {
@@ -199,25 +240,50 @@ public final class StreamReceiver: @unchecked Sendable {
                         try self.handle(frame)
                     }
                 } catch {
-                    self.endUploads()
                     self.connection.cancel()
-                    self.onEnd?(localized("Invalid data stream: \(String(describing: error))"))
+                    self.finish(.invalidStream, localized("Invalid data stream: \(String(describing: error))"))
                     return
                 }
             }
-            if error != nil || isComplete {
-                self.endUploads()
-            }
             if let dismissal = self.dismissal, error != nil || isComplete {
-                self.onEnd?(dismissal.viewerMessage)
+                self.finish(.dismissed(dismissal), dismissal.viewerMessage)
             } else if let error {
-                self.onEnd?(localized("Connection lost: \(String(describing: error))"))
+                self.finish(.lost, localized("Connection lost: \(String(describing: error))"))
             } else if isComplete {
-                self.onEnd?(localized("The host closed the connection"))
+                self.finish(.closedByHost, localized("The host closed the connection"))
             } else {
                 self.receive()
             }
         }
+    }
+
+    /// Prüft jede Sekunde, ob der Host noch von sich hören lässt. Das System meldet einen Netzausfall nicht;
+    /// ohne diese Prüfung stünde das Bild einfach still.
+    private func startLivenessTimer() {
+        guard livenessTimer == nil, !extrasEnded else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.liveness.isInterrupted(at: .now) else { return }
+            self.connection.cancel()
+            self.finish(.interrupted, localized("Connection interrupted: the host has stopped responding"))
+        }
+        livenessTimer = timer
+        timer.resume()
+    }
+
+    /// Meldet das Ende genau einmal und räumt auf, was an der Verbindung hing.
+    private func finish(_ end: ConnectionEnd, _ reason: String) {
+        guard !ended else { return }
+        ended = true
+        stopLivenessTimer()
+        endUploads()
+        onEnd?(end, reason)
+    }
+
+    private func stopLivenessTimer() {
+        livenessTimer?.cancel()
+        livenessTimer = nil
     }
 
     private func handle(_ frame: Frame) throws {
@@ -241,6 +307,8 @@ public final class StreamReceiver: @unchecked Sendable {
             onHostStatus?(status)
         case .hostCapabilities:
             capabilities = HostCapabilities(decoding: frame.payload)
+            liveness.hostAnnounced(capabilities, at: .now)
+            if liveness.isWatching { startLivenessTimer() }
             onCapabilities?(capabilities)
             if capabilities.contains(.clipboard) { startClipboard() }
         case .clipboard:
@@ -251,6 +319,8 @@ public final class StreamReceiver: @unchecked Sendable {
             if let reply = try? FileReply(decoding: frame.payload) {
                 fileQueue.async { self.uploader.handle(reply) }
             }
+        case .heartbeat:
+            stats.heartbeats += 1
         case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel, .viewerCapabilities:
             break  // Laufen nur Viewer → Host.
         }

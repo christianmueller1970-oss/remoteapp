@@ -2,6 +2,36 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "Another connection with the same pairing key has taken over.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine andere Verbindung mit demselben Pairing-Schlüssel hat übernommen."
+          }
+        }
+      }
+    },
+    "Connection interrupted, reconnecting …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung unterbrochen, neuer Versuch …"
+          }
+        }
+      }
+    },
+    "Connection interrupted. The other Mac could not be reached.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung unterbrochen. Der andere Mac war nicht erreichbar."
+          }
+        }
+      }
+    },
     "My Macs": {
       "localizations": {
         "de": {

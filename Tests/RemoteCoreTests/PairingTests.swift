@@ -110,3 +110,21 @@ private func pingArrives(serverKey: Data, clientKey: Data) async throws -> Bool 
         #expect(ListenAddress.resolve("tailscale") == expected)
     }
 }
+
+@Test func onlyTheHostAsksTheSystemToDropADeadPeer() throws {
+    let credential = PairingCredential(identity: "test", key: Data(repeating: 7, count: 32))
+    func tcp(_ parameters: NWParameters) throws -> NWProtocolTCP.Options {
+        try #require(parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)
+    }
+    let host = try tcp(PairingTransport.parameters(credentials: [credential], dropsDeadPeer: true))
+    #expect(host.connectionDropTime == 10)
+    #expect(host.enableKeepalive)
+    // Ältere Viewer ohne Lebenszeichen: 5 s Ruhe, dann drei Nachfragen im Abstand von 2 s.
+    #expect(host.keepaliveIdle + host.keepaliveInterval * host.keepaliveCount == 11)
+    #expect(host.noDelay)
+
+    let viewer = try tcp(PairingTransport.parameters(credentials: [credential]))
+    #expect(!viewer.enableKeepalive)
+    #expect(viewer.connectionDropTime == 0)
+    #expect(viewer.noDelay)
+}

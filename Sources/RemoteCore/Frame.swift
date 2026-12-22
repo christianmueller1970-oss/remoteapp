@@ -29,6 +29,16 @@ public enum FrameType: UInt8, Sendable {
     case clipboard = 12
     /// Was der Viewer über Bild und Eingabe hinaus mitmacht; Viewer → Host, als Antwort auf `hostCapabilities`.
     case viewerCapabilities = 13
+    /// Lebenszeichen ohne Inhalt, in festem Takt; Host → Viewer, nur an Gegenseiten mit ausgehandeltem Nachweis.
+    /// Ohne es wäre ein stehendes Bild nicht von einem Netzausfall zu unterscheiden: Das System meldet ihn nicht.
+    case heartbeat = 14
+}
+
+/// Das Lebenszeichen des Host.
+public enum Heartbeat {
+    /// Abstand zwischen zwei Lebenszeichen in Sekunden.
+    public static let interval = 2
+    public static let frame = Frame(type: .heartbeat, payload: Data())
 }
 
 /// Ein Rahmen: 1 Byte Typ, 4 Byte Länge (Big Endian), danach die Nutzdaten.

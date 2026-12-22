@@ -47,3 +47,11 @@ import Testing
     decoder.append(Data([2, 0xFF, 0xFF, 0xFF, 0xFF]))
     #expect(throws: FrameError.payloadTooLarge(0xFFFF_FFFF)) { try decoder.next() }
 }
+
+@Test func heartbeatIsAnEmptyFrameOlderViewersSkip() throws {
+    #expect(Heartbeat.frame.encoded() == Data([14, 0, 0, 0, 0]))
+    var decoder = FrameDecoder()
+    decoder.append(Heartbeat.frame.encoded())
+    #expect(try decoder.next() == Frame(type: .heartbeat, payload: Data()))
+    #expect(Heartbeat.interval == 2)
+}

@@ -22,7 +22,7 @@ import Testing
 
 @Test func onlyWaitingKeepsTheConnectionOpen() {
     #expect(!HostStatus.awaitingConfirmation.isFinal)
-    #expect(HostStatus.allCases.filter(\.isFinal) == [.declined, .noAnswer, .busy])
+    #expect(HostStatus.allCases.filter(\.isFinal) == [.declined, .noAnswer, .busy, .replaced])
     // Jeder Zustand hat einen eigenen Text.
     #expect(Set(HostStatus.allCases.map(\.viewerMessage)).count == HostStatus.allCases.count)
 }

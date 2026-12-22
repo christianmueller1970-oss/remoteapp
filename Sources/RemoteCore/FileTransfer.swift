@@ -97,6 +97,9 @@ public struct HostCapabilities: OptionSet, Sendable {
     public static let fileTransfer = HostCapabilities(rawValue: 1 << 0)
     /// Dieser Host teilt mit dieser Gegenstelle die Zwischenablage.
     public static let clipboard = HostCapabilities(rawValue: 1 << 1)
+    /// Dieser Host schickt in festem Takt ein Lebenszeichen (`FrameType.heartbeat`). Nur dann darf ein Viewer
+    /// aus Stille auf einen Unterbruch schliessen.
+    public static let heartbeat = HostCapabilities(rawValue: 1 << 2)
 
     public init(decoding data: Data) { self.init(rawValue: data.first ?? 0) }
     public func encoded() -> Data { Data([rawValue]) }
