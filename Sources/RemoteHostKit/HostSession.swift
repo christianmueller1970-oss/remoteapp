@@ -99,7 +99,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private func accept(_ newConnection: NWConnection) {
         let id = ObjectIdentifier(newConnection)
         guard slot.admit(id) else {
-            self.log("Zu viele unbestätigte Verbindungen, abgewiesen: \(newConnection.endpoint)")
+            self.log("Too many unconfirmed connections, rejected: \(newConnection.endpoint)")
             newConnection.cancel()
             return
         }
@@ -112,7 +112,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 guard self.connection !== newConnection, self.candidate !== newConnection else { return }
                 self.pendingConnections[id] = nil
                 guard self.slot.authenticate(id) else {
-                    self.log("Zweiter Viewer abgewiesen: \(newConnection.endpoint)")
+                    self.log("Second viewer rejected: \(newConnection.endpoint)")
                     self.dismiss(newConnection, with: .busy)
                     return
                 }
@@ -126,7 +126,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 }
             case .failed(let error):
                 if self.slot.isPending(id) {
-                    self.log("Verbindung ohne gültigen Pairing-Schlüssel abgewiesen: \(newConnection.endpoint) (\(error))")
+                    self.log("Connection without a valid pairing key rejected: \(newConnection.endpoint) (\(error))")
                 }
                 self.connectionEnded(newConnection)
             case .cancelled:
@@ -138,7 +138,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         // Wer den Handshake nicht zügig schafft, wird wieder getrennt.
         queue.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self, self.slot.isPending(id), self.pendingConnections[id] === newConnection else { return }
-            self.log("Handshake-Zeitlimit: \(newConnection.endpoint)")
+            self.log("Handshake timeout: \(newConnection.endpoint)")
             newConnection.cancel()
         }
     }
@@ -149,7 +149,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private func awaitProof(from viewer: NWConnection) {
         queue.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self, self.candidate === viewer, !self.awaitingConfirmation else { return }
-            self.log("Kein Gegenstellen-Nachweis erhalten: \(viewer.endpoint)")
+            self.log("No peer proof received: \(viewer.endpoint)")
             viewer.cancel()
         }
         receiveProof(from: viewer)
@@ -168,7 +168,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                               let peer = self.peers.first(where: { $0.credential.identity == proof.identity }),
                               proof.isValid(key: peer.credential.key, sessionSecret: secret)
                         else {
-                            self.log("Ungültiger Gegenstellen-Nachweis, abgewiesen: \(viewer.endpoint)")
+                            self.log("Invalid peer proof, rejected: \(viewer.endpoint)")
                             viewer.cancel()
                             return
                         }
@@ -176,7 +176,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         return
                     }
                 } catch {
-                    self.log("Ungültiger Datenstrom vom Viewer: \(error)")
+                    self.log("Invalid data stream from viewer: \(error)")
                     viewer.cancel()
                     return
                 }
@@ -195,7 +195,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         guard candidate === viewer else { return }
         switch HostAdmission.decide(provenIdentity: provenIdentity, peers: peers) {
         case .reject:
-            log("Gegenstelle nicht zugelassen: \(viewer.endpoint)")
+            log("Peer not allowed: \(viewer.endpoint)")
             viewer.cancel()
         case .accept(let name, requiresConfirmation: false):
             activate(viewer, peerName: name)
@@ -208,7 +208,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                     if allowed {
                         self.activate(viewer, peerName: name)
                     } else {
-                        self.log("Verbindung am Mac abgelehnt: \(viewer.endpoint)")
+                        self.log("Connection declined at the Mac: \(viewer.endpoint)")
                         self.dismiss(viewer, with: .declined)
                     }
                 }
@@ -216,7 +216,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             queue.asyncAfter(deadline: .now() + .seconds(HostConfirmation.timeoutSeconds)) { [weak self] in
                 guard let self, self.candidate === viewer, self.awaitingConfirmation else { return }
                 self.awaitingConfirmation = false
-                self.log("Keine Bestätigung innert \(HostConfirmation.timeoutSeconds) s, abgelehnt: \(viewer.endpoint)")
+                self.log("No confirmation within \(HostConfirmation.timeoutSeconds) s, declined: \(viewer.endpoint)")
                 self.dismiss(viewer, with: .noAnswer)
             }
             sendStatus(.awaitingConfirmation, to: viewer)
@@ -271,7 +271,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         }
                     }
                 } catch {
-                    self.log("Ungültiger Datenstrom vom Viewer: \(error)")
+                    self.log("Invalid data stream from viewer: \(error)")
                     connection.cancel()
                     return
                 }
@@ -385,7 +385,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         for (key, value) in properties {
             let status = VTSessionSetProperty(session, key: key, value: value as CFTypeRef)
             if status != noErr {
-                warnings.append("Encoder-Eigenschaft \(key) nicht gesetzt (Status \(status))")
+                warnings.append("Encoder property \(key) not set (status \(status))")
             }
         }
         VTCompressionSessionPrepareToEncodeFrames(session)
@@ -426,7 +426,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             self.queue.async { self.send(frames, to: viewer) }
         }
         if status != noErr {
-            self.log("Kodieren fehlgeschlagen (Status \(status))")
+            self.log("Encoding failed (status \(status))")
             needsKeyframe = true
         }
     }
@@ -436,7 +436,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         queue.async {
             // Ein verspäteter Stopp des alten Streams darf die neue Sitzung nicht beenden.
             guard let current = self.stream, ObjectIdentifier(current) == stopped else { return }
-            self.log("Aufnahme gestoppt: \(error)")
+            self.log("Capture stopped: \(error)")
             self.connection?.cancel()
         }
     }

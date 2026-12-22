@@ -27,22 +27,22 @@ struct ConnectView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Adresse oder Tailscale-Gerätename des anderen Mac")
-            TextField("z. B. 100.64.0.2 oder mac-studio", text: $text)
+            Text("Address or Tailscale device name of the other Mac")
+            TextField("e.g. 100.64.0.2 or mac-studio", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(connect)
             if !devices.isEmpty {
                 deviceList
             }
             if peers.count > 1 {
-                Picker("Gegenstelle", selection: $peerID) {
+                Picker("Peer", selection: $peerID) {
                     ForEach(peers) { peer in
                         Text(peer.name).tag(peer.id)
                     }
                 }
             }
             if peers.isEmpty {
-                Text("Noch keine Gegenstelle eingerichtet – zuerst unter «Pairing …» anlegen oder übernehmen.")
+                Text("No peer set up yet – create or import one under \"Pairing …\" first.")
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -53,7 +53,7 @@ struct ConnectView: View {
             }
             HStack {
                 Spacer()
-                Button("Verbinden", action: connect)
+                Button("Connect", action: connect)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isConnecting || peers.isEmpty || text.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -82,7 +82,7 @@ struct ConnectView: View {
                                     .frame(width: 8, height: 8)
                                 Text(device.name)
                                 Spacer()
-                                Text(device.isOnline ? device.address : "offline")
+                                Text(verbatim: device.isOnline ? device.address : "offline")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -91,7 +91,7 @@ struct ConnectView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(device.isOnline ? .primary : .secondary)
-                        .accessibilityLabel("\(device.name), \(device.isOnline ? "online" : "offline")")
+                        .accessibilityLabel(Text(verbatim: "\(device.name), \(device.isOnline ? "online" : "offline")"))
                     }
                 }
             }

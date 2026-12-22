@@ -1,0 +1,56 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "My Macs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigene Macs"
+          }
+        }
+      }
+    },
+    "Nobody responded to the prompt on the other Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am anderen Mac hat niemand auf die Rückfrage reagiert."
+          }
+        }
+      }
+    },
+    "The connection was declined on the other Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindung wurde am anderen Mac abgelehnt."
+          }
+        }
+      }
+    },
+    "The other Mac is already being controlled by someone else.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der andere Mac wird bereits von jemandem gesteuert."
+          }
+        }
+      }
+    },
+    "Waiting for confirmation on the other Mac …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte auf Bestätigung am anderen Mac …"
+          }
+        }
+      }
+    }
+  }
+}

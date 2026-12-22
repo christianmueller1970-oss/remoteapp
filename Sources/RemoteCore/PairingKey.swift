@@ -64,7 +64,7 @@ public enum PairingKeyStore {
         guard key.count == keyLength else { throw StoreError.invalidKey }
         var attributes = baseQuery(identity)
         attributes[kSecValueData] = key
-        attributes[kSecAttrLabel] = "RemoteApp Pairing-Schlüssel"
+        attributes[kSecAttrLabel] = "RemoteApp pairing key"
         var status = SecItemAdd(attributes as CFDictionary, nil)
         if status == errSecDuplicateItem {
             guard replace else { throw StoreError.alreadyExists }

@@ -52,19 +52,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Ohne Dock-Symbol ist das Hauptmenü nie sichtbar, aber seine Tastenkürzel wirken trotzdem:
     /// Erst damit funktionieren Cmd-V, Cmd-C, Cmd-X, Cmd-A und Cmd-Z in den Textfeldern.
     private func makeMainMenu() -> NSMenu {
-        let edit = NSMenu(title: "Bearbeiten")
-        edit.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "z")
+        let edit = NSMenu(title: String(localized: "Edit"))
+        edit.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: String(localized: "Redo"), action: Selector(("redo:")), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Fenster schliessen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        edit.addItem(withTitle: String(localized: "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
-        let editItem = NSMenuItem(title: "Bearbeiten", action: nil, keyEquivalent: "")
+        let editItem = NSMenuItem(title: String(localized: "Edit"), action: nil, keyEquivalent: "")
         editItem.submenu = edit
         let main = NSMenu()
         main.addItem(editItem)
@@ -76,15 +76,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let description: String
         switch host.state {
         case .off:
-            (name, description) = ("display", "RemoteApp – Host aus")
+            (name, description) = ("display", String(localized: "RemoteApp – host off"))
         case .starting, .listening:
-            (name, description) = ("display.and.arrow.down", "RemoteApp – Host aktiv")
+            (name, description) = ("display.and.arrow.down", String(localized: "RemoteApp – host active"))
         case .viewerConnected:
-            (name, description) = ("dot.radiowaves.left.and.right", "RemoteApp – dieser Mac wird gesteuert")
+            (name, description) = ("dot.radiowaves.left.and.right", String(localized: "RemoteApp – this Mac is being controlled"))
         case .waiting:
-            (name, description) = ("display.trianglebadge.exclamationmark", "RemoteApp – Host wartet")
+            (name, description) = ("display.trianglebadge.exclamationmark", String(localized: "RemoteApp – host waiting"))
         case .failed:
-            (name, description) = ("exclamationmark.triangle", "RemoteApp – Host-Fehler")
+            (name, description) = ("exclamationmark.triangle", String(localized: "RemoteApp – host error"))
         }
         statusItem?.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: description)
         statusItem?.button?.toolTip = description
@@ -97,22 +97,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let warning = host.warning {
             menu.addItem(disabled("⚠︎ \(warning)"))
         }
-        let toggle = item("Host aktiv", #selector(toggleHost))
+        let toggle = item(String(localized: "Host active"), #selector(toggleHost))
         toggle.state = host.state.isOn ? .on : .off
         menu.addItem(toggle)
 
         // Fehlende Rechte nur zeigen, wenn die Host-Rolle sie auch braucht.
         if host.state.isOn {
             if !HostPermissions.hasScreenCaptureAccess() {
-                menu.addItem(item("Recht «Bildschirmaufnahme» erteilen …", #selector(openScreenCaptureSettings)))
+                menu.addItem(item(String(localized: "Grant \"Screen Recording\" permission …"), #selector(openScreenCaptureSettings)))
             }
             if !HostPermissions.isAccessibilityTrusted(prompt: false) {
-                menu.addItem(item("Recht «Bedienungshilfen» erteilen …", #selector(openAccessibilitySettings)))
+                menu.addItem(item(String(localized: "Grant \"Accessibility\" permission …"), #selector(openAccessibilitySettings)))
             }
         }
 
         menu.addItem(.separator())
-        menu.addItem(item("Verbinden mit …", #selector(showConnectWindow), key: "n"))
+        menu.addItem(item(String(localized: "Connect to …"), #selector(showConnectWindow), key: "n"))
         for peer in settings.recentPeers.peers {
             let recent = item(peer.displayText, #selector(connectToRecent(_:)))
             recent.representedObject = peer.displayText
@@ -121,8 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        menu.addItem(item("Pairing …", #selector(showPairingWindow)))
-        let loginItem = item("Bei der Anmeldung starten", #selector(toggleLoginItem))
+        menu.addItem(item(String(localized: "Pairing …"), #selector(showPairingWindow)))
+        let loginItem = item(String(localized: "Start at login"), #selector(toggleLoginItem))
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(loginItem)
         if let loginItemError {
@@ -136,27 +136,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if updates.availability == .ready {
             if updates.hasPendingUpdate {
-                menu.addItem(item("Update jetzt installieren", #selector(installUpdateNow)))
+                menu.addItem(item(String(localized: "Install update now"), #selector(installUpdateNow)))
             } else if updates.canCheck {
-                menu.addItem(item("Nach Updates suchen …", #selector(checkForUpdates)))
+                menu.addItem(item(String(localized: "Check for updates …"), #selector(checkForUpdates)))
             } else {
-                menu.addItem(disabled("Nach Updates suchen …"))
+                menu.addItem(disabled(String(localized: "Check for updates …")))
             }
-            let preReleases = item("Vorabversionen laden", #selector(togglePreReleases))
+            let preReleases = item(String(localized: "Load pre-release versions"), #selector(togglePreReleases))
             preReleases.state = updates.loadsPreReleases ? .on : .off
             menu.addItem(preReleases)
         }
 
         menu.addItem(.separator())
-        menu.addItem(item("RemoteApp beenden", #selector(quit), key: "q"))
+        menu.addItem(item(String(localized: "Quit RemoteApp"), #selector(quit), key: "q"))
     }
 
     private var statusText: String {
         switch host.state {
-        case .off: "Host aus – dieser Mac ist nicht fernsteuerbar"
-        case .starting: "Host startet …"
-        case .listening(let address): "Host lauscht auf \(address)"
-        case .viewerConnected(let endpoint, let peer, _): "Wird gesteuert von \(peer ?? "unbekannter Gegenstelle") (\(endpoint))"
+        case .off: String(localized: "Host off – this Mac cannot be controlled remotely")
+        case .starting: String(localized: "Host starting …")
+        case .listening(let address): String(localized: "Host listening on \(address)")
+        case .viewerConnected(let endpoint, let peer, _): String(localized: "Controlled by \(peer ?? String(localized: "an unknown peer")) (\(endpoint))")
         case .waiting(let reason): reason
         case .failed(let reason): reason
         }
@@ -192,11 +192,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(request.peerName ?? "Eine Gegenstelle") möchte diesen Mac steuern"
-        alert.informativeText = "Verbindung von \(request.endpoint). Bildschirm, Maus und Tastatur werden freigegeben. "
-            + "Ohne Antwort wird in \(HostConfirmation.timeoutSeconds) Sekunden abgelehnt."
-        alert.addButton(withTitle: "Ablehnen")
-        alert.addButton(withTitle: "Erlauben")
+        alert.messageText = String(localized: "\(request.peerName ?? String(localized: "A peer")) wants to control this Mac")
+        alert.informativeText = String(localized:
+            "Connection from \(request.endpoint). Screen, mouse and keyboard will be shared. Without an answer, the request is declined in \(HostConfirmation.timeoutSeconds) seconds.")
+        alert.addButton(withTitle: String(localized: "Decline"))
+        alert.addButton(withTitle: String(localized: "Allow"))
         let timeout = Timer(timeInterval: TimeInterval(HostConfirmation.timeoutSeconds), repeats: false) { _ in
             MainActor.assumeIsolated { NSApp.abortModal() }
         }
@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             loginItemError = nil
         } catch {
-            loginItemError = "Anmeldeobjekt konnte nicht geändert werden: \(error.localizedDescription)"
+            loginItemError = String(localized: "Login item could not be changed: \(error.localizedDescription)")
         }
     }
 
@@ -271,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func openConnectWindow(text: String, error: String? = nil) {
         connectWindow?.close()
         connectWindow = makeWindow(
-            title: "Verbinden mit …",
+            title: String(localized: "Connect to …"),
             content: ConnectView(
                 initialText: text, peers: peers.records, initialPeerID: knownPeerID(for: text), initialError: error,
                 loadDevices: { await TailscaleQuery.devices() }
@@ -309,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func connect(to text: String, peerID: String) async -> String? {
         guard let peer = PeerAddress(parsing: text) else {
-            return "Das ist keine gültige Adresse (erwartet: Adresse oder Gerätename, optional «:Port»)."
+            return String(localized: "That is not a valid address (expected: address or device name, optionally \":port\").")
         }
         // Auch der eigene Gerätename darf nicht durchrutschen: Namen auflösen und mit den eigenen Adressen
         // vergleichen. Die Auflösung kann blockieren, deshalb nicht auf dem Main-Thread.
@@ -318,20 +318,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             (ListenAddress.localIPv4Addresses(), PeerResolver.ipv4Addresses(for: peerHost))
         }.value
         guard !peer.isLocal(ownAddresses: own, resolvedAddresses: resolved) else {
-            return "Das ist dieser Mac selbst."
+            return String(localized: "That is this Mac itself.")
         }
         guard !peer.needsMissingTailscale(ownAddresses: own, resolvedAddresses: resolved) else {
-            return "Tailscale ist auf diesem Mac nicht verbunden – «\(peer.host)» ist so nicht erreichbar. "
-                + "Tailscale einschalten und erneut verbinden."
+            return String(localized:
+                "Tailscale is not connected on this Mac – \"\(peer.host)\" cannot be reached this way. Turn Tailscale on and connect again.")
         }
         let credential: PairingCredential
         do {
             guard let stored = try peers.credential(for: peerID) else {
-                return "Für diese Gegenstelle liegt kein Schlüssel vor – unter «Pairing …» anlegen oder übernehmen."
+                return String(localized: "There is no key for this peer – create or import one under \"Pairing …\".")
             }
             credential = stored
         } catch {
-            return "Schlüsselbund-Fehler: \(error)"
+            return String(localized: "Keychain error: \(String(describing: error))")
         }
 
         let controller = ViewerWindowController(
@@ -364,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showPairingWindow() {
         if pairingWindow == nil {
-            pairingWindow = makeWindow(title: "Pairing", content: PairingView(store: peers))
+            pairingWindow = makeWindow(title: String(localized: "Pairing"), content: PairingView(store: peers))
         }
         present(pairingWindow)
     }

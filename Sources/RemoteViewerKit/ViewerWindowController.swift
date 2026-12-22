@@ -34,7 +34,7 @@ final class VideoView: NSView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("nicht unterstützt")
+        fatalError("not supported")
     }
 
     override func layout() {
@@ -321,7 +321,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         statsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportStatus() }
         }
-        viewerLog("Verbinde mit \(title) …")
+        viewerLog("Connecting to \(title) …")
         receiver.start()
     }
 
@@ -329,18 +329,20 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         guard !ended else { return }
         let stats = receiver.takeStats()
         let renderer = videoView.displayLayer.sampleBufferRenderer
-        let line = "\(stats.frames) Bilder/s empfangen, \(enqueuedFrames) an Dekoder übergeben, \(stats.bytes * 8 / 1000) kbit/s"
-        enqueuedFrames = 0
+        let kilobits = stats.bytes * 8 / 1000
         // Solange nichts ankommt, bleibt eine Wartemeldung im Titel stehen.
         if stats.frames > 0 || dimensions != nil {
+            let line = localized("\(stats.frames) frames/s received, \(enqueuedFrames) passed to decoder, \(kilobits) kbit/s")
             window?.title = "\(title) – \(line)"
         }
-        var status = line
-        if dimensions == nil { status += " | noch kein Videoformat empfangen" }
+        // Das Protokoll bleibt englisch, unabhängig von der Sprache des Fensters.
+        var status = "\(stats.frames) frames/s received, \(enqueuedFrames) passed to decoder, \(kilobits) kbit/s"
+        enqueuedFrames = 0
+        if dimensions == nil { status += " | no video format received yet" }
         if renderer.status == .failed {
-            status += " | Dekoder fehlgeschlagen: \(renderer.error.map { String(describing: $0) } ?? "unbekannt")"
+            status += " | decoder failed: \(renderer.error.map { String(describing: $0) } ?? "unknown")"
         }
-        if waitingForKeyframe { status += " | warte auf Keyframe" }
+        if waitingForKeyframe { status += " | waiting for keyframe" }
         viewerLog(status)
     }
 
@@ -368,14 +370,14 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     // MARK: - Darstellung
 
     private func addZoomControl(to window: NSWindow) {
-        zoomPopup.addItem(withTitle: "Einpassen")
+        zoomPopup.addItem(withTitle: localized("Fit"))
         for step in Viewport.zoomSteps {
             zoomPopup.addItem(withTitle: "\(Int((step * 100).rounded())) %")
         }
         zoomPopup.controlSize = .small
         zoomPopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        zoomPopup.toolTip = "Darstellung des entfernten Bildschirms. Zoom: Ausschnitt wandert mit dem Mauszeiger am Rand. "
-            + "Auch per ctrl-alt-cmd-Pfeil hoch/runter oder Zwei-Finger-Zoom; Wahltaste + Scrollen verschiebt."
+        zoomPopup.toolTip = localized(
+            "Display of the remote screen. Zoom: the visible area follows the mouse pointer at the edge. Also via ctrl-alt-cmd-arrow up/down or two-finger zoom; Option + scrolling pans.")
         // Der Fokus bleibt beim Bild, sonst gingen Tasten nicht mehr an den Host.
         zoomPopup.refusesFirstResponder = true
         zoomPopup.target = self
@@ -513,7 +515,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
               let window
         else { return }
         dimensions = newDimensions
-        viewerLog("Videoformat empfangen: \(newDimensions.width)×\(newDimensions.height) px")
+        viewerLog("Video format received: \(newDimensions.width)×\(newDimensions.height) px")
         noticeState.pictureStarted()
         videoView.setVideoSize(CGSize(width: Int(newDimensions.width), height: Int(newDimensions.height)))
         // Zuletzt für diese Gegenstelle gewählte Darstellung; ohne Angabe: einpassen.
@@ -527,10 +529,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         let renderer = videoView.displayLayer.sampleBufferRenderer
         let isKeyframe = !Self.isNotSync(sampleBuffer)
         if renderer.status == .failed {
-            let description = renderer.error.map { String(describing: $0) } ?? "unbekannt"
+            let description = renderer.error.map { String(describing: $0) } ?? "unknown"
             if description != lastRendererError {
                 lastRendererError = description
-                viewerLog("Dekoder meldet Fehler: \(description)")
+                viewerLog("Decoder reports an error: \(description)")
             }
             // Ohne Rückkanal lässt sich noch kein Keyframe anfordern: leeren und auf den nächsten warten.
             renderer.flush()

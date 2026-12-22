@@ -17,10 +17,10 @@ public enum HostStatus: UInt8, Sendable, CaseIterable {
     /// Text für das Viewer-Fenster.
     public var viewerMessage: String {
         switch self {
-        case .awaitingConfirmation: "Warte auf Bestätigung am anderen Mac …"
-        case .declined: "Die Verbindung wurde am anderen Mac abgelehnt."
-        case .noAnswer: "Am anderen Mac hat niemand auf die Rückfrage reagiert."
-        case .busy: "Der andere Mac wird bereits von jemandem gesteuert."
+        case .awaitingConfirmation: localized("Waiting for confirmation on the other Mac …")
+        case .declined: localized("The connection was declined on the other Mac.")
+        case .noAnswer: localized("Nobody responded to the prompt on the other Mac.")
+        case .busy: localized("The other Mac is already being controlled by someone else.")
         }
     }
 

@@ -48,13 +48,13 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
 
     var statusText: String? {
         switch availability {
-        case .developmentBuild: return "Updates aus – Entwicklungs-Build"
-        case .notConfigured: return "Updates nicht eingerichtet"
+        case .developmentBuild: return String(localized: "Updates off – development build")
+        case .notConfigured: return String(localized: "Updates not set up")
         case .ready:
             guard let pendingVersion else { return nil }
             return gate.isBusy
-                ? "Update \(pendingVersion) bereit – wird nach der Fernsteuerung installiert"
-                : "Update \(pendingVersion) wird installiert …"
+                ? String(localized: "Update \(pendingVersion) ready – will be installed after the remote session")
+                : String(localized: "Installing update \(pendingVersion) …")
         }
     }
 
@@ -116,7 +116,7 @@ final class UpdateController: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        FileHandle.standardError.write(Data("[update] abgebrochen: \(error.localizedDescription)\n".utf8))
+        FileHandle.standardError.write(Data("[update] aborted: \(error.localizedDescription)\n".utf8))
         // Nach einem Abbruch ist der gemerkte Installations-Handler wirkungslos. Wartenden Zustand verwerfen,
         // damit das Menü wieder «Nach Updates suchen …» anbietet und die nächste Prüfung neu beginnt.
         guard gate.hasPendingUpdate else { return }

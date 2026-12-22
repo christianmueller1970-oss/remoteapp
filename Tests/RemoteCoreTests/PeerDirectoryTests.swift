@@ -68,7 +68,8 @@ private func credential(_ identity: String) throws -> PairingCredential {
 @Test func existingSharedKeyBecomesFirstPeerWithItsOldRights() {
     let directory = PeerDirectory.initial(hasLegacyKey: true)
     #expect(directory.records == [
-        PeerRecord(id: PairingTransport.legacyIdentity, name: "Eigene Macs", mayControlThisMac: true, requiresConfirmation: false)
+        // Der Name folgt der Sprache des Mac; der Wortlaut wird in den Lokalisierungs-Tests geprüft.
+        PeerRecord(id: PairingTransport.legacyIdentity, name: PeerDirectory.legacyName, mayControlThisMac: true, requiresConfirmation: false)
     ])
     #expect(PeerDirectory.initial(hasLegacyKey: false).records.isEmpty)
 }

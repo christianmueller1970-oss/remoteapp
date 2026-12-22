@@ -21,23 +21,23 @@ public enum HostEvent: Sendable {
     public var message: String {
         switch self {
         case .listening(let address):
-            "Host lauscht auf \(address) (TLS mit Pairing-Schlüssel)"
+            "Host listening on \(address) (TLS with pairing key)"
         case .listenerFailed(let reason):
-            "Listener fehlgeschlagen: \(reason)"
+            "Listener failed: \(reason)"
         case .viewerConnected(let endpoint, let peer):
-            "Viewer verbunden: \(peer.map { "\($0), " } ?? "")\(endpoint)"
+            "Viewer connected: \(peer.map { "\($0), " } ?? "")\(endpoint)"
         case .confirmationRequested(let request):
-            "Bestätigung nötig für \(request.peerName ?? "unbekannte Gegenstelle") (\(request.endpoint))"
+            "Confirmation required for \(request.peerName ?? "unknown peer") (\(request.endpoint))"
         case .viewerDisconnected:
-            "Viewer getrennt"
+            "Viewer disconnected"
         case .captureStarted(let width, let height):
-            "Aufnahme läuft: \(width)×\(height) px, HEVC"
+            "Capture running: \(width)×\(height) px, HEVC"
         case .captureFailed(let reason):
-            "Aufnahme konnte nicht starten: \(reason). Fehlt das Recht «Bildschirmaufnahme»? Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme (für das Programm, das den Host ausführt)."
+            "Capture could not start: \(reason). Is the \"Screen Recording\" permission missing? System Settings → Privacy & Security → Screen & System Audio Recording (for the program running the host)."
         case .inputBlocked:
-            "Eingabe verworfen: Recht «Bedienungshilfen» fehlt (Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen, für das Programm, das den Host ausführt)."
+            "Input discarded: the \"Accessibility\" permission is missing (System Settings → Privacy & Security → Accessibility, for the program running the host)."
         case .stopped:
-            "Host gestoppt"
+            "Host stopped"
         case .note(let text):
             text
         }

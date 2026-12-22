@@ -1,94 +1,97 @@
 # RemoteApp
 
-Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): Bildschirm sehen, Maus und Tastatur bedienen. Eine einzige Menüleisten-App kann beide Rollen – als **Host** den eigenen Bildschirm freigeben und als **Viewer** einen anderen Mac steuern.
+*English · [Deutsch](README.de.md)*
 
-> **Persönliches Projekt, ohne Gewähr und ohne Support.** Die App ist für den eigenen Gebrauch entstanden und wird so veröffentlicht, wie sie ist. Sie gibt Bildschirm und Eingabe eines Mac frei – lies den Abschnitt «Sicherheit», bevor du sie einsetzt.
+Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.com): see the screen, use mouse and keyboard. A single menu bar app covers both roles – as **host** it shares its own screen, as **viewer** it controls another Mac.
 
-## Was sie kann
+> **Personal project, no warranty and no support.** The app was built for personal use and is published as is. It shares the screen and input of a Mac – read the "Security" section before you use it.
 
-- Bild in HEVC mit bis zu 30 Bildern pro Sekunde (ScreenCaptureKit, VideoToolbox), Maus und Tastatur in Gegenrichtung
-- Zoom im Viewer mit mitlaufendem Ausschnitt, je Gegenstelle gemerkt
-- Mehrere Gegenstellen, jede mit eigenem Schlüssel und eigenen Rechten
-- Wahlweise Rückfrage am Host, bevor eine Gegenstelle steuern darf
-- Start bei der Anmeldung, automatische Updates (Sparkle)
-- Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
-- Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
+## What it does
 
-## Was sie nicht kann
+- Video in HEVC at up to 30 frames per second (ScreenCaptureKit, VideoToolbox), mouse and keyboard in the other direction
+- Zoom in the viewer with a visible area that follows the pointer, remembered per peer
+- Several peers, each with its own key and its own permissions
+- Optional confirmation prompt on the host before a peer may take control
+- Start at login, automatic updates (Sparkle)
+- Clear hints in the viewer and in the connect window when something is missing (confirmation on the host, Tailscale not connected)
+- The host waits for Tailscale and starts on its own, for example after the Mac restarts
+- Interface in English and German, following the system language of the Mac
 
-- Keine Verbindung ohne Tailscale, kein Relay-Server, nichts über das offene Internet
-- Nur ein Viewer gleichzeitig pro Host
-- Kein Zugriff auf den Anmelde- oder Sperrbildschirm
-- Keine Dateiübertragung, kein Ton, keine gemeinsame Zwischenablage
-- Nur macOS, keine anderen Systeme
+## What it does not do
 
-## Voraussetzungen
+- No connection without Tailscale, no relay server, nothing over the open internet
+- Only one viewer per host at a time
+- No access to the login or lock screen
+- No file transfer, no audio, no shared clipboard
+- macOS only, no other systems
 
-- macOS 26 oder neuer auf beiden Macs
-- Tailscale auf beiden Macs, im selben Tailnet angemeldet und verbunden
-- Am Host die Rechte «Bildschirmaufnahme» und «Bedienungshilfen» (die App bietet beide im Menü an)
+## Requirements
 
-## Fertige App laden
+- macOS 26 or later on both Macs
+- Tailscale on both Macs, signed in to the same tailnet and connected
+- On the host, the "Screen Recording" and "Accessibility" permissions (the app offers both in its menu)
 
-Die fertige App liegt als ZIP im Release-Repo: <https://github.com/christianmueller1970-oss/remote-app-releases/releases/latest>
+## Download the app
 
-Ab Version 0.4.3 ist sie mit einer Developer ID signiert und von Apple notarisiert. ZIP entpacken, `RemoteApp.app` in den Ordner «Programme» legen und starten. Danach hält sich die App selbst aktuell; im Menü lässt sich auch von Hand nach Updates suchen.
+The finished app is available as a ZIP in the release repository: <https://github.com/christianmueller1970-oss/remote-app-releases/releases/latest>
 
-## Bauen
+From version 0.4.3 on it is signed with a Developer ID and notarized by Apple. Unpack the ZIP, move `RemoteApp.app` to the Applications folder and start it. After that the app keeps itself up to date; you can also check for updates by hand from the menu.
 
-Zum Bauen braucht es Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+## Building
+
+Building requires Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
-swift test                      # Tests der Kernlogik
-xcodegen generate               # erzeugt RemoteApp.xcodeproj
+swift test                      # tests of the core logic
+xcodegen generate               # creates RemoteApp.xcodeproj
 xcodebuild -project RemoteApp.xcodeproj -scheme RemoteApp -configuration Release build
 ```
 
-Ohne weitere Einstellung wird nur ad hoc signiert. Das reicht zum Ausprobieren, aber macOS vergisst die erteilten Rechte dann bei jedem Neubau. Für eine stabile Signatur `App/Signing.local.xcconfig.example` nach `App/Signing.local.xcconfig` kopieren und die eigene Team-ID eintragen; die Datei ist von Git ausgeschlossen.
+Without further settings the app is only ad hoc signed. That is enough for trying it out, but macOS then forgets the granted permissions with every rebuild. For a stable signature, copy `App/Signing.local.xcconfig.example` to `App/Signing.local.xcconfig` and enter your own team ID; the file is excluded from Git.
 
-**Wichtig für eigene Builds:** In `project.yml` stehen `UPDATE_FEED_URL` und `UPDATE_PUBLIC_KEY` des Originalprojekts. Wer die App selbst baut und verteilt, sollte beide auf einen eigenen Appcast und einen eigenen Sparkle-Schlüssel umstellen – sonst sucht die App Updates beim Original. `scripts/release.sh` und `scripts/promote.sh` zeigen den hier verwendeten Ablauf.
+**Important for your own builds:** `project.yml` contains the `UPDATE_FEED_URL` and `UPDATE_PUBLIC_KEY` of the original project. If you build and distribute the app yourself, point both to your own appcast and your own Sparkle key – otherwise the app looks for updates from the original. `scripts/release.sh` and `scripts/promote.sh` show the process used here.
 
-## Einrichten
+## Setup
 
-1. Auf beiden Macs RemoteApp starten. Sie erscheint nur in der Menüleiste.
-2. Auf dem einen Mac «Pairing …» öffnen, einen Namen für die Gegenstelle eingeben und «Neuen Schlüssel erzeugen» wählen, dann «Schlüssel kopieren».
-3. Auf dem anderen Mac unter «Pairing …» einen Namen eingeben, den Schlüssel einfügen und «Übernehmen» wählen.
-4. Auf dem Mac, der gesteuert werden soll: bei der Gegenstelle «Darf diesen Mac steuern» einschalten, bei Bedarf auch «Verbindung muss an diesem Mac bestätigt werden». Dann «Host aktiv» im Menü einschalten und die beiden Rechte erteilen.
-5. Auf dem steuernden Mac «Verbinden mit …» wählen. Die anderen Macs des Tailnets stehen zur Auswahl, mit Anzeige, ob sie online sind; ein Klick füllt das Adressfeld. Von Hand geht es weiterhin: Tailscale-Adresse oder Tailscale-Gerätename des Hosts, zum Beispiel `100.64.0.2` oder `mac-studio`.
+1. Start RemoteApp on both Macs. It only appears in the menu bar.
+2. On one Mac, open "Pairing …", enter a name for the peer and choose "Generate new key", then "Copy key".
+3. On the other Mac, enter a name under "Pairing …", paste the key and choose "Import".
+4. On the Mac that is to be controlled: turn on "May control this Mac" for the peer, and "Connection must be confirmed on this Mac" if you want that. Then turn on "Host active" in the menu and grant the two permissions.
+5. On the controlling Mac, choose "Connect to …". The other Macs of the tailnet are listed, showing whether they are online; a click fills the address field. Typing still works: the Tailscale address or Tailscale device name of the host, for example `100.64.0.2` or `mac-studio`.
 
-Der Host lauscht ausschliesslich auf der Tailscale-Adresse des Mac, Standard-Port ist 7444.
+The host listens only on the Tailscale address of the Mac; the default port is 7444.
 
-## Kommandozeile
+## Command line
 
-Neben der App gibt es zwei Kommandozeilen-Programme für Tests und Messungen. Sie verwenden einen einzelnen Schlüssel aus dem Schlüsselbund.
+Besides the app there are two command line programs for tests and measurements. They use a single key from the keychain. Their output is in English only.
 
 ```sh
-swift run RemoteHost pair new                 # Schlüssel erzeugen
-swift run RemoteHost pair show                # Schlüssel anzeigen, am anderen Mac: RemoteViewer pair import
-swift run RemoteHost 7444 --listen tailscale  # oder loopback (Standard) oder eine IPv4-Adresse
+swift run RemoteHost pair new                 # create a key
+swift run RemoteHost pair show                # show the key; on the other Mac: RemoteViewer pair import
+swift run RemoteHost 7444 --listen tailscale  # or loopback (default) or an IPv4 address
 swift run RemoteViewer 100.64.0.2 7444
-swift run RemoteViewer 100.64.0.2 7444 --stats 10   # ohne Fenster, nur Messwerte
+swift run RemoteViewer 100.64.0.2 7444 --stats 10   # no window, measurements only
 ```
 
-## Sicherheit
+## Security
 
-- Die Verbindung läuft über TCP mit TLS 1.2 und einem vorab geteilten Schlüssel (TLS-PSK, `TLS_PSK_WITH_AES_128_GCM_SHA256`). Ohne denselben Schlüssel scheitert schon der Handshake.
-- Diese Suite bietet keine Forward Secrecy. Dafür sorgt die Schicht darunter: Tailscale (WireGuard). Die App ist deshalb bewusst auf Tailscale beschränkt.
-- Die Schlüssel liegen nur im macOS-Schlüsselbund.
-- Die App läuft ohne Sandbox, weil systemweite Bildschirmaufnahme und Eingabe-Injektion sich nicht damit vertragen.
-- Der Code hat keine unabhängige Sicherheitsprüfung durchlaufen.
+- The connection runs over TCP with TLS 1.2 and a pre-shared key (TLS-PSK, `TLS_PSK_WITH_AES_128_GCM_SHA256`). Without the same key, the handshake already fails.
+- This cipher suite offers no forward secrecy. The layer below provides it: Tailscale (WireGuard). The app is therefore deliberately limited to Tailscale.
+- The keys are stored only in the macOS keychain.
+- The app runs without a sandbox, because system-wide screen capture and input injection are not compatible with it.
+- The code has not undergone an independent security review.
 
-## Aufbau
+## Structure
 
-| Teil | Inhalt |
+| Part | Contents |
 |---|---|
-| `Sources/RemoteCore` | Protokoll, Pairing, Adressen, Ausschnitt-Logik – ohne Oberfläche, mit Tests |
-| `Sources/RemoteHostKit` | Aufnahme, Kodierung, Versand, Eingabe-Injektion |
-| `Sources/RemoteViewerKit` | Empfang, Fenster, Eingabe-Erfassung |
-| `Sources/RemoteHost`, `Sources/RemoteViewer` | Kommandozeilen-Programme |
-| `App` | Menüleisten-App mit Pairing, Verbinden-Fenster und Updates |
-| `scripts` | Release-Ablauf |
+| `Sources/RemoteCore` | Protocol, pairing, addresses, viewport logic – no user interface, with tests |
+| `Sources/RemoteHostKit` | Capture, encoding, sending, input injection |
+| `Sources/RemoteViewerKit` | Receiving, window, input capture |
+| `Sources/RemoteHost`, `Sources/RemoteViewer` | Command line programs |
+| `App` | Menu bar app with pairing, connect window and updates |
+| `scripts` | Release process |
 
-## Lizenz
+## License
 
-[MIT](LICENSE). Die App verwendet [Sparkle](https://github.com/sparkle-project/Sparkle) für Updates (ebenfalls MIT).
+[MIT](LICENSE). The app uses [Sparkle](https://github.com/sparkle-project/Sparkle) for updates (also MIT).

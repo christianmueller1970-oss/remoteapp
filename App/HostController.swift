@@ -51,7 +51,7 @@ final class HostController {
         guard state.isOn else { return }
         if isViewerConnected {
             restartPending = true
-            warning = "Geänderte Gegenstellen gelten nach dem Ende der laufenden Verbindung"
+            warning = String(localized: "Changed peers take effect after the current connection ends")
             onChange?()
         } else {
             stop()
@@ -66,13 +66,13 @@ final class HostController {
         do {
             let hostPeers = try peers.hostPeers()
             guard !hostPeers.isEmpty else {
-                state = .failed("Keine Gegenstelle darf diesen Mac steuern – unter «Pairing …» einrichten")
+                state = .failed(String(localized: "No peer may control this Mac – set one up under \"Pairing …\""))
                 return
             }
             // In der App lauscht der Host ausschliesslich auf der Tailscale-Adresse.
             guard let address = ListenAddress.tailscaleIPv4() else {
                 // Kein Fehler, sondern ein Wartezustand: Die App startet bei der Anmeldung oft vor Tailscale.
-                state = .waiting("Wartet auf Tailscale – der Host startet von selbst, sobald es verbunden ist")
+                state = .waiting(String(localized: "Waiting for Tailscale – the host starts on its own as soon as it is connected"))
                 return
             }
             let newSession = try HostSession(listenHost: address, port: PeerAddress.defaultPort, peers: hostPeers)
@@ -96,7 +96,7 @@ final class HostController {
                 _ = HostPermissions.isAccessibilityTrusted(prompt: true)
             }
         } catch {
-            state = .failed("Host konnte nicht starten: \(error)")
+            state = .failed(String(localized: "Host could not start: \(String(describing: error))"))
         }
     }
 
@@ -159,7 +159,7 @@ final class HostController {
         case .listenerFailed(let reason):
             session = nil
             listenAddress = nil
-            state = .waiting("Lauschen fehlgeschlagen (\(reason)) – neuer Versuch folgt von selbst")
+            state = .waiting(String(localized: "Listening failed (\(reason)) – another attempt follows automatically"))
         case .viewerConnected(let endpoint, let peer):
             warning = nil
             state = .viewerConnected(endpoint: endpoint, peer: peer, address: address)
@@ -176,10 +176,10 @@ final class HostController {
                 start()
             }
         case .captureFailed:
-            warning = "Aufnahme nicht möglich – Recht «Bildschirmaufnahme» fehlt?"
+            warning = String(localized: "Capture not possible – is the \"Screen Recording\" permission missing?")
             onChange?()
         case .inputBlocked:
-            warning = "Eingaben werden verworfen – Recht «Bedienungshilfen» fehlt"
+            warning = String(localized: "Input is being discarded – the \"Accessibility\" permission is missing")
             onChange?()
         case .captureStarted, .stopped, .note:
             break

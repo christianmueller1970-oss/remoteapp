@@ -17,11 +17,11 @@ struct PairingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Jede Gegenstelle hat ihren eigenen Schlüssel. Beide Macs brauchen denselben Schlüssel; die Rechte stellt jeder Mac für sich ein.")
+            Text("Each peer has its own key. Both Macs need the same key; each Mac sets the permissions for itself.")
                 .fixedSize(horizontal: false, vertical: true)
 
             if records.isEmpty {
-                Text("Noch keine Gegenstelle eingerichtet.")
+                Text("No peer set up yet.")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {
@@ -34,20 +34,20 @@ struct PairingView: View {
                 .frame(maxHeight: 360)
             }
 
-            GroupBox("Neue Gegenstelle") {
+            GroupBox("New peer") {
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("Name, z. B. MacBook im Büro", text: $newName)
+                    TextField("Name, e.g. MacBook at the office", text: $newName)
                         .textFieldStyle(.roundedBorder)
                     HStack {
-                        Button("Neuen Schlüssel erzeugen", action: createPeer)
+                        Button("Generate new key", action: createPeer)
                             .disabled(trimmedName.isEmpty)
-                        Text("oder vorhandenen übernehmen:")
+                        Text("or import an existing one:")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
-                        SecureField("Schlüssel der Gegenstelle hier einfügen", text: $input)
+                        SecureField("Paste the peer's key here", text: $input)
                             .textFieldStyle(.roundedBorder)
-                        Button("Übernehmen", action: importPeer)
+                        Button("Import", action: importPeer)
                             .disabled(trimmedName.isEmpty || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -64,15 +64,15 @@ struct PairingView: View {
         .frame(width: 540)
         .onAppear(perform: reload)
         .confirmationDialog(
-            "«\(pendingRemoval?.name ?? "")» entfernen?",
+            "Remove \"\(pendingRemoval?.name ?? "")\"?",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })
         ) {
-            Button("Entfernen", role: .destructive) {
+            Button("Remove", role: .destructive) {
                 if let record = pendingRemoval { remove(record) }
             }
-            Button("Abbrechen", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Der Schlüssel wird aus dem Schlüsselbund gelöscht. Diese Gegenstelle kann sich danach nicht mehr verbinden, und dieser Mac nicht mehr zu ihr.")
+            Text("The key is deleted from the keychain. This peer can no longer connect afterwards, and this Mac can no longer connect to it.")
         }
     }
 
@@ -82,10 +82,10 @@ struct PairingView: View {
                 HStack {
                     TextField("Name", text: nameBinding(record))
                         .textFieldStyle(.roundedBorder)
-                    Button("Entfernen …") { pendingRemoval = record }
+                    Button("Remove …") { pendingRemoval = record }
                 }
-                Toggle("Darf diesen Mac steuern", isOn: binding(record, \.mayControlThisMac))
-                Toggle("Verbindung muss an diesem Mac bestätigt werden", isOn: binding(record, \.requiresConfirmation))
+                Toggle("May control this Mac", isOn: binding(record, \.mayControlThisMac))
+                Toggle("Connection must be confirmed on this Mac", isOn: binding(record, \.requiresConfirmation))
                     .disabled(!record.mayControlThisMac)
                 HStack {
                     Text(revealed[record.id] ?? String(repeating: "•", count: 24))
@@ -94,8 +94,8 @@ struct PairingView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
-                    Button(revealed[record.id] == nil ? "Anzeigen" : "Verbergen") { toggleReveal(record) }
-                    Button("Schlüssel kopieren") { copy(record) }
+                    Button(revealed[record.id] == nil ? String(localized: "Show") : String(localized: "Hide")) { toggleReveal(record) }
+                    Button("Copy key") { copy(record) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,12 +136,12 @@ struct PairingView: View {
     private func code(_ record: PeerRecord) -> String? {
         do {
             guard let code = try store.code(for: record.id) else {
-                show("Für «\(record.name)» liegt kein Schlüssel im Schlüsselbund.", isError: true)
+                show(String(localized: "There is no key for \"\(record.name)\" in the keychain."), isError: true)
                 return nil
             }
             return code
         } catch {
-            show("Schlüsselbund-Fehler: \(error)", isError: true)
+            show(String(localized: "Keychain error: \(String(describing: error))"), isError: true)
             return nil
         }
     }
@@ -158,7 +158,7 @@ struct PairingView: View {
         guard let code = code(record) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(code, forType: .string)
-        show("Schlüssel von «\(record.name)» kopiert. Nach dem Einfügen am anderen Mac etwas anderes kopieren.", isError: false)
+        show(String(localized: "Key of \"\(record.name)\" copied. After pasting on the other Mac, copy something else."), isError: false)
     }
 
     private func createPeer() {
@@ -166,9 +166,9 @@ struct PairingView: View {
             let record = try store.create(name: trimmedName)
             newName = ""
             reload()
-            show("«\(record.name)» angelegt, noch ohne Rechte. Schlüssel kopieren und am anderen Mac übernehmen.", isError: false)
+            show(String(localized: "\"\(record.name)\" created, without permissions for now. Copy the key and import it on the other Mac."), isError: false)
         } catch {
-            show("Schlüssel konnte nicht gespeichert werden: \(error)", isError: true)
+            show(String(localized: "Key could not be saved: \(String(describing: error))"), isError: true)
         }
     }
 
@@ -179,13 +179,13 @@ struct PairingView: View {
             newName = ""
             revealed[record.id] = nil
             reload()
-            show("Schlüssel für «\(record.name)» übernommen. Rechte bitte prüfen.", isError: false)
+            show(String(localized: "Key for \"\(record.name)\" imported. Please check the permissions."), isError: false)
         } catch PairingKeyStore.StoreError.invalidKey {
-            show("Das ist kein gültiger Pairing-Schlüssel.", isError: true)
+            show(String(localized: "That is not a valid pairing key."), isError: true)
         } catch PeerStore.ImportError.alreadyExists(let name) {
-            show("Dieser Schlüssel gehört zu einer Gegenstelle, die es hier schon gibt: «\(name)». Zum Ersetzen zuerst dort «Entfernen …» wählen.", isError: true)
+            show(String(localized: "This key belongs to a peer that already exists here: \"\(name)\". To replace it, choose \"Remove …\" there first."), isError: true)
         } catch {
-            show("Schlüssel konnte nicht gespeichert werden: \(error)", isError: true)
+            show(String(localized: "Key could not be saved: \(String(describing: error))"), isError: true)
         }
     }
 
@@ -194,9 +194,9 @@ struct PairingView: View {
             try store.remove(id: record.id)
             revealed[record.id] = nil
             reload()
-            show("«\(record.name)» entfernt.", isError: false)
+            show(String(localized: "\"\(record.name)\" removed."), isError: false)
         } catch {
-            show("Entfernen fehlgeschlagen: \(error)", isError: true)
+            show(String(localized: "Removal failed: \(String(describing: error))"), isError: true)
         }
     }
 

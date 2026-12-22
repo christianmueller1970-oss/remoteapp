@@ -1,0 +1,856 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "\"%@\" created, without permissions for now. Copy the key and import it on the other Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» angelegt, noch ohne Rechte. Schlüssel kopieren und am anderen Mac übernehmen."
+          }
+        }
+      }
+    },
+    "\"%@\" removed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» entfernt."
+          }
+        }
+      }
+    },
+    "%@ wants to control this Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ möchte diesen Mac steuern"
+          }
+        }
+      }
+    },
+    "A peer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Gegenstelle"
+          }
+        }
+      }
+    },
+    "Address or Tailscale device name of the other Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse oder Tailscale-Gerätename des anderen Mac"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlauben"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
+          }
+        }
+      }
+    },
+    "Capture not possible – is the \"Screen Recording\" permission missing?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnahme nicht möglich – Recht «Bildschirmaufnahme» fehlt?"
+          }
+        }
+      }
+    },
+    "Changed peers take effect after the current connection ends": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geänderte Gegenstellen gelten nach dem Ende der laufenden Verbindung"
+          }
+        }
+      }
+    },
+    "Check for updates …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Updates suchen …"
+          }
+        }
+      }
+    },
+    "Close Window": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fenster schliessen"
+          }
+        }
+      }
+    },
+    "Connect": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden"
+          }
+        }
+      }
+    },
+    "Connect to …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinden mit …"
+          }
+        }
+      }
+    },
+    "Connection from %@. Screen, mouse and keyboard will be shared. Without an answer, the request is declined in %lld seconds.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung von %@. Bildschirm, Maus und Tastatur werden freigegeben. Ohne Antwort wird in %lld Sekunden abgelehnt."
+          }
+        }
+      }
+    },
+    "Connection must be confirmed on this Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung muss an diesem Mac bestätigt werden"
+          }
+        }
+      }
+    },
+    "Controlled by %@ (%@)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird gesteuert von %@ (%@)"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopieren"
+          }
+        }
+      }
+    },
+    "Copy key": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel kopieren"
+          }
+        }
+      }
+    },
+    "Cut": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausschneiden"
+          }
+        }
+      }
+    },
+    "Decline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ablehnen"
+          }
+        }
+      }
+    },
+    "Each peer has its own key. Both Macs need the same key; each Mac sets the permissions for itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jede Gegenstelle hat ihren eigenen Schlüssel. Beide Macs brauchen denselben Schlüssel; die Rechte stellt jeder Mac für sich ein."
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearbeiten"
+          }
+        }
+      }
+    },
+    "Generate new key": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neuen Schlüssel erzeugen"
+          }
+        }
+      }
+    },
+    "Grant \"Accessibility\" permission …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recht «Bedienungshilfen» erteilen …"
+          }
+        }
+      }
+    },
+    "Grant \"Screen Recording\" permission …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recht «Bildschirmaufnahme» erteilen …"
+          }
+        }
+      }
+    },
+    "Hide": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbergen"
+          }
+        }
+      }
+    },
+    "Host active": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host aktiv"
+          }
+        }
+      }
+    },
+    "Host could not start: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host konnte nicht starten: %@"
+          }
+        }
+      }
+    },
+    "Host listening on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host lauscht auf %@"
+          }
+        }
+      }
+    },
+    "Host off – this Mac cannot be controlled remotely": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host aus – dieser Mac ist nicht fernsteuerbar"
+          }
+        }
+      }
+    },
+    "Host starting …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host startet …"
+          }
+        }
+      }
+    },
+    "Import": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übernehmen"
+          }
+        }
+      }
+    },
+    "Input is being discarded – the \"Accessibility\" permission is missing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eingaben werden verworfen – Recht «Bedienungshilfen» fehlt"
+          }
+        }
+      }
+    },
+    "Install update now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update jetzt installieren"
+          }
+        }
+      }
+    },
+    "Installing update %@ …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update %@ wird installiert …"
+          }
+        }
+      }
+    },
+    "Key could not be saved: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel konnte nicht gespeichert werden: %@"
+          }
+        }
+      }
+    },
+    "Key for \"%@\" imported. Please check the permissions.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel für «%@» übernommen. Rechte bitte prüfen."
+          }
+        }
+      }
+    },
+    "Key of \"%@\" copied. After pasting on the other Mac, copy something else.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel von «%@» kopiert. Nach dem Einfügen am anderen Mac etwas anderes kopieren."
+          }
+        }
+      }
+    },
+    "Keychain error: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüsselbund-Fehler: %@"
+          }
+        }
+      }
+    },
+    "Listening failed (%@) – another attempt follows automatically": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lauschen fehlgeschlagen (%@) – neuer Versuch folgt von selbst"
+          }
+        }
+      }
+    },
+    "Load pre-release versions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorabversionen laden"
+          }
+        }
+      }
+    },
+    "Login item could not be changed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldeobjekt konnte nicht geändert werden: %@"
+          }
+        }
+      }
+    },
+    "Macs in Tailscale": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macs in Tailscale"
+          }
+        }
+      }
+    },
+    "May control this Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darf diesen Mac steuern"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "Name, e.g. MacBook at the office": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, z. B. MacBook im Büro"
+          }
+        }
+      }
+    },
+    "New peer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Gegenstelle"
+          }
+        }
+      }
+    },
+    "No peer may control this Mac – set one up under \"Pairing …\"": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Gegenstelle darf diesen Mac steuern – unter «Pairing …» einrichten"
+          }
+        }
+      }
+    },
+    "No peer set up yet – create or import one under \"Pairing …\" first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Gegenstelle eingerichtet – zuerst unter «Pairing …» anlegen oder übernehmen."
+          }
+        }
+      }
+    },
+    "No peer set up yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Gegenstelle eingerichtet."
+          }
+        }
+      }
+    },
+    "Pairing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing"
+          }
+        }
+      }
+    },
+    "Pairing …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing …"
+          }
+        }
+      }
+    },
+    "Paste": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einsetzen"
+          }
+        }
+      }
+    },
+    "Paste the peer's key here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel der Gegenstelle hier einfügen"
+          }
+        }
+      }
+    },
+    "Peer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gegenstelle"
+          }
+        }
+      }
+    },
+    "Quit RemoteApp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp beenden"
+          }
+        }
+      }
+    },
+    "Redo": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederholen"
+          }
+        }
+      }
+    },
+    "RemoteApp – host active": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp – Host aktiv"
+          }
+        }
+      }
+    },
+    "RemoteApp – host error": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp – Host-Fehler"
+          }
+        }
+      }
+    },
+    "RemoteApp – host off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp – Host aus"
+          }
+        }
+      }
+    },
+    "RemoteApp – host waiting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp – Host wartet"
+          }
+        }
+      }
+    },
+    "RemoteApp – this Mac is being controlled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RemoteApp – dieser Mac wird gesteuert"
+          }
+        }
+      }
+    },
+    "Removal failed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen fehlgeschlagen: %@"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen"
+          }
+        }
+      }
+    },
+    "Remove \"%@\"?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» entfernen?"
+          }
+        }
+      }
+    },
+    "Remove …": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen …"
+          }
+        }
+      }
+    },
+    "Select All": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles auswählen"
+          }
+        }
+      }
+    },
+    "Show": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anzeigen"
+          }
+        }
+      }
+    },
+    "Start at login": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Anmeldung starten"
+          }
+        }
+      }
+    },
+    "Tailscale is not connected on this Mac – \"%@\" cannot be reached this way. Turn Tailscale on and connect again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale ist auf diesem Mac nicht verbunden – «%@» ist so nicht erreichbar. Tailscale einschalten und erneut verbinden."
+          }
+        }
+      }
+    },
+    "That is not a valid address (expected: address or device name, optionally \":port\").": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist keine gültige Adresse (erwartet: Adresse oder Gerätename, optional «:Port»)."
+          }
+        }
+      }
+    },
+    "That is not a valid pairing key.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist kein gültiger Pairing-Schlüssel."
+          }
+        }
+      }
+    },
+    "That is this Mac itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist dieser Mac selbst."
+          }
+        }
+      }
+    },
+    "The key is deleted from the keychain. This peer can no longer connect afterwards, and this Mac can no longer connect to it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Schlüssel wird aus dem Schlüsselbund gelöscht. Diese Gegenstelle kann sich danach nicht mehr verbinden, und dieser Mac nicht mehr zu ihr."
+          }
+        }
+      }
+    },
+    "There is no key for \"%@\" in the keychain.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für «%@» liegt kein Schlüssel im Schlüsselbund."
+          }
+        }
+      }
+    },
+    "There is no key for this peer – create or import one under \"Pairing …\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diese Gegenstelle liegt kein Schlüssel vor – unter «Pairing …» anlegen oder übernehmen."
+          }
+        }
+      }
+    },
+    "This key belongs to a peer that already exists here: \"%@\". To replace it, choose \"Remove …\" there first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Schlüssel gehört zu einer Gegenstelle, die es hier schon gibt: «%@». Zum Ersetzen zuerst dort «Entfernen …» wählen."
+          }
+        }
+      }
+    },
+    "Undo": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widerrufen"
+          }
+        }
+      }
+    },
+    "Update %@ ready – will be installed after the remote session": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update %@ bereit – wird nach der Fernsteuerung installiert"
+          }
+        }
+      }
+    },
+    "Updates not set up": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates nicht eingerichtet"
+          }
+        }
+      }
+    },
+    "Updates off – development build": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates aus – Entwicklungs-Build"
+          }
+        }
+      }
+    },
+    "Waiting for Tailscale – the host starts on its own as soon as it is connected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf Tailscale – der Host startet von selbst, sobald es verbunden ist"
+          }
+        }
+      }
+    },
+    "an unknown peer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unbekannter Gegenstelle"
+          }
+        }
+      }
+    },
+    "e.g. 100.64.0.2 or mac-studio": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. 100.64.0.2 oder mac-studio"
+          }
+        }
+      }
+    },
+    "or import an existing one:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oder vorhandenen übernehmen:"
+          }
+        }
+      }
+    }
+  }
+}

@@ -51,10 +51,10 @@ public final class StreamReceiver: @unchecked Sendable {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready: self?.sendPeerProof()
-            case .waiting(let error): self?.onWaiting?("Host nicht erreichbar, warte: \(error)")
+            case .waiting(let error): self?.onWaiting?(localized("Host not reachable, waiting: \(String(describing: error))"))
             case .failed(let error):
-                self?.onEnd?(
-                    "Verbindung abgebrochen (falscher Pairing-Schlüssel, oder diese Gegenstelle darf den Mac nicht steuern): \(error)")
+                self?.onEnd?(localized(
+                    "Connection lost (wrong pairing key, or this peer may not control the Mac): \(String(describing: error))"))
             default: break
             }
         }
@@ -116,16 +116,16 @@ public final class StreamReceiver: @unchecked Sendable {
                     }
                 } catch {
                     self.connection.cancel()
-                    self.onEnd?("Ungültiger Datenstrom: \(error)")
+                    self.onEnd?(localized("Invalid data stream: \(String(describing: error))"))
                     return
                 }
             }
             if let dismissal = self.dismissal, error != nil || isComplete {
                 self.onEnd?(dismissal.viewerMessage)
             } else if let error {
-                self.onEnd?("Verbindung abgebrochen: \(error)")
+                self.onEnd?(localized("Connection lost: \(String(describing: error))"))
             } else if isComplete {
-                self.onEnd?("Host hat die Verbindung beendet")
+                self.onEnd?(localized("The host closed the connection"))
             } else {
                 self.receive()
             }

@@ -25,7 +25,8 @@ public struct PeerRecord: Codable, Equatable, Sendable, Identifiable {
 
 /// Alle Gegenstellen dieses Mac.
 public struct PeerDirectory: Codable, Equatable, Sendable {
-    public static let legacyName = "Eigene Macs"
+    /// Name der Gegenstelle, die aus der Zeit mit einem einzigen gemeinsamen Schlüssel übernommen wird.
+    public static var legacyName: String { localized("My Macs") }
 
     public private(set) var records: [PeerRecord]
 

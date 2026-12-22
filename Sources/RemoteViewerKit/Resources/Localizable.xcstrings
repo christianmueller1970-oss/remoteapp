@@ -1,0 +1,86 @@
+{
+  "sourceLanguage": "en",
+  "version": "1.0",
+  "strings": {
+    "%lld frames/s received, %lld passed to decoder, %lld kbit/s": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Bilder/s empfangen, %lld an Dekoder übergeben, %lld kbit/s"
+          }
+        }
+      }
+    },
+    "Connection lost (wrong pairing key, or this peer may not control the Mac): %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung abgebrochen (falscher Pairing-Schlüssel, oder diese Gegenstelle darf den Mac nicht steuern): %@"
+          }
+        }
+      }
+    },
+    "Connection lost: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung abgebrochen: %@"
+          }
+        }
+      }
+    },
+    "Display of the remote screen. Zoom: the visible area follows the mouse pointer at the edge. Also via ctrl-alt-cmd-arrow up/down or two-finger zoom; Option + scrolling pans.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darstellung des entfernten Bildschirms. Zoom: Ausschnitt wandert mit dem Mauszeiger am Rand. Auch per ctrl-alt-cmd-Pfeil hoch/runter oder Zwei-Finger-Zoom; Wahltaste + Scrollen verschiebt."
+          }
+        }
+      }
+    },
+    "Fit": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einpassen"
+          }
+        }
+      }
+    },
+    "Host not reachable, waiting: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host nicht erreichbar, warte: %@"
+          }
+        }
+      }
+    },
+    "Invalid data stream: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ungültiger Datenstrom: %@"
+          }
+        }
+      }
+    },
+    "The host closed the connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host hat die Verbindung beendet"
+          }
+        }
+      }
+    }
+  }
+}

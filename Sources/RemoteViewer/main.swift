@@ -25,12 +25,12 @@ let port = positional.dropFirst().first.flatMap { UInt16($0) } ?? 7444
 let key: Data
 do {
     guard let stored = try PairingKeyStore.load() else {
-        print("Kein Pairing-Schlüssel im Schlüsselbund. Zuerst «RemoteViewer pair import» (oder «pair new»).")
+        print("No pairing key in the keychain. Run \"RemoteViewer pair import\" (or \"pair new\") first.")
         exit(1)
     }
     key = stored
 } catch {
-    print("Schlüsselbund-Fehler: \(error)")
+    print("Keychain error: \(error)")
     exit(1)
 }
 
@@ -53,7 +53,7 @@ if let statsSeconds {
     timer.setEventHandler {
         elapsed += 1
         let stats = receiver.takeStats()
-        print("t=\(elapsed)s  \(stats.frames) Bilder/s  \(stats.keyframes) Keyframes  \(stats.bytes * 8 / 1000) kbit/s")
+        print("t=\(elapsed)s  \(stats.frames) frames/s  \(stats.keyframes) keyframes  \(stats.bytes * 8 / 1000) kbit/s")
         if elapsed >= statsSeconds { exit(0) }
     }
     timer.resume()

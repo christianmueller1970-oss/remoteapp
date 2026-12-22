@@ -12,7 +12,7 @@ if remaining.first == "pair" {
 var listenArgument = "loopback"
 if let index = remaining.firstIndex(of: "--listen") {
     guard index + 1 < remaining.count else {
-        log("--listen braucht einen Wert: loopback, tailscale oder eine IPv4-Adresse")
+        log("--listen needs a value: loopback, tailscale or an IPv4 address")
         exit(2)
     }
     listenArgument = remaining[index + 1]
@@ -22,14 +22,14 @@ let port = remaining.first.flatMap { UInt16($0) } ?? 7444
 
 guard let listenHost = ListenAddress.resolve(listenArgument) else {
     log(listenArgument == "tailscale"
-        ? "Keine Tailscale-Adresse (100.64.0.0/10) gefunden – läuft Tailscale?"
-        : "Ungültige Lauschadresse «\(listenArgument)». Erlaubt: loopback, tailscale oder eine konkrete IPv4-Adresse.")
+        ? "No Tailscale address (100.64.0.0/10) found – is Tailscale running?"
+        : "Invalid listen address \"\(listenArgument)\". Allowed: loopback, tailscale or a specific IPv4 address.")
     exit(2)
 }
 
 do {
     guard let key = try PairingKeyStore.load() else {
-        log("Kein Pairing-Schlüssel im Schlüsselbund. Zuerst «RemoteHost pair new» (oder «pair import»).")
+        log("No pairing key in the keychain. Run \"RemoteHost pair new\" (or \"pair import\") first.")
         exit(1)
     }
     let session = try HostSession(listenHost: listenHost, port: port, key: key)
@@ -39,12 +39,12 @@ do {
     }
     session.start()
     if !HostPermissions.isAccessibilityTrusted(prompt: true) {
-        log("Recht «Bedienungshilfen» fehlt noch: Bild läuft, Maus und Tastatur werden verworfen.")
+        log("The \"Accessibility\" permission is still missing: video works, mouse and keyboard are discarded.")
     }
-    log("Port \(port) – beenden mit Ctrl-C")
+    log("Port \(port) – quit with Ctrl-C")
     dispatchMain()
 } catch {
-    log("Start fehlgeschlagen: \(error)")
+    log("Start failed: \(error)")
     exit(1)
 }
 
