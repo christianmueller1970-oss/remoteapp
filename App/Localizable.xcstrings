@@ -162,6 +162,16 @@
         }
       }
     },
+    "Copied text is exchanged during a remote session, in both directions, if both Macs have turned this on. Passwords that a password manager marks as confidential are not sent.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopierter Text wird während einer Fernsteuerung in beide Richtungen ausgetauscht, wenn beide Macs das eingeschaltet haben. Passwörter, die ein Passwort-Manager als vertraulich kennzeichnet, werden nicht gesendet."
+          }
+        }
+      }
+    },
     "Copy": {
       "localizations": {
         "de": {
@@ -698,6 +708,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alles auswählen"
+          }
+        }
+      }
+    },
+    "Share the clipboard with this peer": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischenablage mit dieser Gegenstelle teilen"
           }
         }
       }

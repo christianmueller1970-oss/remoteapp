@@ -36,6 +36,13 @@ public final class StreamReceiver: @unchecked Sendable {
     /// noch Eingabe noch der Abbruch hängen bleiben. `uploader` wird nur auf dieser Queue benutzt.
     private let fileQueue = DispatchQueue(label: "net.funkwelt.remoteapp.viewer.files")
     private let uploader: FileUploader
+    /// Teilt dieser Mac mit dem Host die Zwischenablage? Der Abgleich beginnt erst, wenn auch der Host es anbietet.
+    private let sharesClipboard: Bool
+    private var clipboard: ClipboardBridge?
+    /// Hat das Viewer-Fenster den Fokus? Nur dann geht die Zwischenablage hinaus und wird Empfangenes übernommen.
+    private var clipboardActive = false
+    /// Nach dem Ende der Verbindung beginnt kein Abgleich mehr, auch wenn noch ein Rahmen nachkommt.
+    private var extrasEnded = false
     /// Letzte Absage des Host; erklärt das folgende Ende der Verbindung.
     private var dismissal: HostStatus?
 
@@ -50,8 +57,9 @@ public final class StreamReceiver: @unchecked Sendable {
             credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key))
     }
 
-    public init(host: String, port: UInt16, credential: PairingCredential) {
+    public init(host: String, port: UInt16, credential: PairingCredential, sharesClipboard: Bool = false) {
         self.credential = credential
+        self.sharesClipboard = sharesClipboard
         connection = NWConnection(
             host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 7444,
             using: PairingTransport.parameters(credentials: [credential]))
@@ -138,8 +146,38 @@ public final class StreamReceiver: @unchecked Sendable {
         fileQueue.async { self.uploader.cancelAll() }
     }
 
+    /// Das Viewer-Fenster hat den Fokus bekommen oder verloren.
+    public func setClipboardActive(_ active: Bool) {
+        queue.async {
+            self.clipboardActive = active
+            self.clipboard?.setActive(active)
+        }
+    }
+
+    /// Verbindung zu Ende: keine Datei und keine Zwischenablage mehr.
     private func endUploads() {
         fileQueue.async { self.uploader.connectionEnded() }
+        extrasEnded = true
+        clipboard?.stop()
+        clipboard = nil
+    }
+
+    /// Der Host bietet die Zwischenablage an und dieser Mac will sie teilen: zusagen und mit dem Abgleich beginnen.
+    private func startClipboard() {
+        guard sharesClipboard, clipboard == nil, !extrasEnded else { return }
+        connection.send(
+            content: Frame(type: .viewerCapabilities, payload: ViewerCapabilities.clipboard.encoded()).encoded(),
+            completion: .contentProcessed { _ in })
+        let bridge = ClipboardBridge(sendsExisting: true, active: clipboardActive) { [weak self] payload in
+            self?.queue.async {
+                guard let self, self.clipboard != nil else { return }
+                self.connection.send(
+                    content: Frame(type: .clipboard, payload: payload).encoded(),
+                    completion: .contentProcessed { _ in })
+            }
+        }
+        clipboard = bridge
+        bridge.start()
     }
 
     /// Liefert die Zähler seit dem letzten Aufruf und setzt sie zurück.
@@ -204,12 +242,16 @@ public final class StreamReceiver: @unchecked Sendable {
         case .hostCapabilities:
             capabilities = HostCapabilities(decoding: frame.payload)
             onCapabilities?(capabilities)
+            if capabilities.contains(.clipboard) { startClipboard() }
+        case .clipboard:
+            // Ohne laufenden Abgleich (nicht eingeschaltet, nicht angeboten) wird der Inhalt verworfen.
+            clipboard?.receive(frame.payload)
         case .fileReply:
             // Unlesbare Antworten übergehen.
             if let reply = try? FileReply(decoding: frame.payload) {
                 fileQueue.async { self.uploader.handle(reply) }
             }
-        case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel:
+        case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel, .viewerCapabilities:
             break  // Laufen nur Viewer → Host.
         }
     }

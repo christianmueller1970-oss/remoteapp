@@ -262,8 +262,12 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key))
     }
 
-    public init(host: String, port: UInt16, credential: PairingCredential, peerName: String? = nil) {
-        receiver = StreamReceiver(host: host, port: port, credential: credential)
+    /// `sharesClipboard`: Dieser Mac teilt mit dieser Gegenstelle die Zwischenablage (wirkt nur, wenn der Host
+    /// es ebenfalls tut).
+    public init(
+        host: String, port: UInt16, credential: PairingCredential, peerName: String? = nil, sharesClipboard: Bool = false
+    ) {
+        receiver = StreamReceiver(host: host, port: port, credential: credential, sharesClipboard: sharesClipboard)
         title = peerName.map { "RemoteViewer – \($0) (\(host):\(port))" } ?? "RemoteViewer – \(host):\(port)"
         zoomDefaultsKey = "viewerZoom.\(host):\(port)"
     }
@@ -358,6 +362,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         }
         viewerLog("Connecting to \(title) …")
         receiver.start()
+        receiver.setClipboardActive(window.isKeyWindow)
     }
 
     private func reportStatus() {
@@ -598,7 +603,12 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Verliert das Fenster den Fokus, kommen die keyUp-Ereignisse nicht mehr hier an: alles loslassen.
+    public func windowDidBecomeKey(_ notification: Notification) {
+        receiver.setClipboardActive(true)
+    }
+
     public func windowDidResignKey(_ notification: Notification) {
+        receiver.setClipboardActive(false)
         for keyCode in pressedKeys {
             receiver.send(.key(keyCode: keyCode, isDown: false, modifierFlags: 0))
         }

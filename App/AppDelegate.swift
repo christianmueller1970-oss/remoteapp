@@ -352,7 +352,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let controller = ViewerWindowController(
             host: peer.host, port: peer.port, credential: credential,
-            peerName: peers.directory.record(id: peerID)?.name)
+            peerName: peers.directory.record(id: peerID)?.name,
+            sharesClipboard: peers.directory.record(id: peerID)?.sharesClipboard ?? false)
         let id = ObjectIdentifier(controller)
         controller.onClose = { [weak self] in
             // Erst nach dem laufenden Fenster-Callback freigeben.

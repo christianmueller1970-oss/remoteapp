@@ -41,6 +41,10 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var pendingFileBytes = 0
     private static let maxPendingFileBytes = 32 * 1024 * 1024
     private let filesDirectory: URL?
+    /// Teilt der Host mit dem verbundenen Viewer die Zwischenablage? Der Abgleich beginnt erst, wenn auch der
+    /// Viewer sie angekündigt hat.
+    private var clipboardAllowed = false
+    private var clipboard: ClipboardBridge?
 
     private let listenHost: String
     private let peers: [HostPeer]
@@ -266,19 +270,24 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         gate.reset()
         needsKeyframe = true
         emit(.viewerConnected(endpoint: "\(viewer.endpoint)", peer: peerName))
-        prepareFiles(for: viewer, allowed: HostAdmission.maySendFiles(provenIdentity: provenIdentity, peers: peers))
+        prepareExtras(
+            for: viewer,
+            filesAllowed: HostAdmission.maySendFiles(provenIdentity: provenIdentity, peers: peers),
+            clipboardAllowed: HostAdmission.sharesClipboard(provenIdentity: provenIdentity, peers: peers))
         receiveInput(viewer)
         Task { await self.startCapture(for: viewer) }
     }
 
     // MARK: - Dateien
 
-    /// Sagt dem Viewer, ob er Dateien senden darf, und richtet die Ablage ein. Ältere Gegenseiten ohne
-    /// ausgehandelten Nachweis kennen die Rahmen nicht und bekommen nichts.
-    private func prepareFiles(for viewer: NWConnection, allowed: Bool) {
+    /// Sagt dem Viewer, ob er Dateien senden darf und ob die Zwischenablage geteilt wird, und richtet die
+    /// Dateiablage ein. Ältere Gegenseiten ohne ausgehandelten Nachweis kennen die Rahmen nicht und bekommen nichts.
+    private func prepareExtras(for viewer: NWConnection, filesAllowed: Bool, clipboardAllowed: Bool) {
         pendingFileBytes = 0
+        self.clipboardAllowed = false
         guard PairingTransport.supportsPeerProof(viewer) else { return }
-        let directory = allowed ? filesDirectory : nil
+        self.clipboardAllowed = clipboardAllowed
+        let directory = filesAllowed ? filesDirectory : nil
         let sink = FileSink(directory: directory)
         sink.onReceived = { [weak self] name in self?.emit(.fileReceived(name: name)) }
         sink.onNote = { [weak self] text in self?.log(text) }
@@ -286,10 +295,27 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         if directory != nil {
             fileQueue.async { sink.removeLeftovers() }
         }
-        let capabilities: HostCapabilities = directory != nil ? [.fileTransfer] : []
+        var capabilities: HostCapabilities = directory != nil ? [.fileTransfer] : []
+        if clipboardAllowed { capabilities.insert(.clipboard) }
         viewer.send(
             content: Frame(type: .hostCapabilities, payload: capabilities.encoded()).encoded(),
             completion: .contentProcessed { _ in })
+    }
+
+    /// Der Viewer hat gesagt, was er mitmacht. Erst jetzt – beide Seiten wollen es – beginnt der Abgleich der
+    /// Zwischenablage. Der Host schickt nur, was ab jetzt kopiert wird.
+    private func viewerAnnounced(_ capabilities: ViewerCapabilities, viewer: NWConnection) {
+        guard clipboardAllowed, clipboard == nil, capabilities.contains(.clipboard) else { return }
+        let bridge = ClipboardBridge(sendsExisting: false, active: true) { [weak self] payload in
+            self?.queue.async {
+                guard let self, self.connection === viewer else { return }
+                viewer.send(
+                    content: Frame(type: .clipboard, payload: payload).encoded(),
+                    completion: .contentProcessed { _ in })
+            }
+        }
+        clipboard = bridge
+        bridge.start()
     }
 
     /// Reicht einen Datei-Rahmen an die Ablage weiter und schickt deren Antworten zurück.
@@ -332,6 +358,11 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                             }
                         case .fileStart, .fileChunk, .fileEnd, .fileCancel:
                             self.receiveFile(frame, from: connection)
+                        case .viewerCapabilities:
+                            self.viewerAnnounced(ViewerCapabilities(decoding: frame.payload), viewer: connection)
+                        case .clipboard:
+                            // Ohne laufenden Abgleich (kein Recht, nicht angekündigt) wird der Inhalt verworfen.
+                            self.clipboard?.receive(frame.payload)
                         case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply:
                             break  // Hat auf dem Rückkanal nichts verloren.
                         }
@@ -368,6 +399,9 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         }
         fileSink = nil
         pendingFileBytes = 0
+        clipboard?.stop()
+        clipboard = nil
+        clipboardAllowed = false
         gate.reset()
         let oldStream = stream
         stream = nil

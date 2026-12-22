@@ -38,7 +38,7 @@ final class PeerStore {
             try credential(for: record.id).map {
                 HostPeer(
                     credential: $0, name: record.name, requiresConfirmation: record.requiresConfirmation,
-                    maySendFiles: record.maySendFilesToThisMac)
+                    maySendFiles: record.maySendFilesToThisMac, sharesClipboard: record.sharesClipboard)
             }
         }
     }

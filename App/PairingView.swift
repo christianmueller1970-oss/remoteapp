@@ -90,6 +90,8 @@ struct PairingView: View {
                 Toggle("May send files to this Mac", isOn: binding(record, \.maySendFilesToThisMac))
                     .disabled(!record.mayControlThisMac)
                     .help("Files dragged onto the viewer window on the other Mac are saved to the Downloads folder of this Mac.")
+                Toggle("Share the clipboard with this peer", isOn: binding(record, \.sharesClipboard))
+                    .help("Copied text is exchanged during a remote session, in both directions, if both Macs have turned this on. Passwords that a password manager marks as confidential are not sent.")
                 HStack {
                     Text(revealed[record.id] ?? String(repeating: "•", count: 24))
                         .font(.system(.caption, design: .monospaced))

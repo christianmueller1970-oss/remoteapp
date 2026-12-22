@@ -25,6 +25,10 @@ public enum FrameType: UInt8, Sendable {
     case fileReply = 10
     /// Der Viewer bricht die laufende Datei ab; Viewer → Host.
     case fileCancel = 11
+    /// Inhalt der Zwischenablage; in beide Richtungen, sobald beide Seiten sie angekündigt haben.
+    case clipboard = 12
+    /// Was der Viewer über Bild und Eingabe hinaus mitmacht; Viewer → Host, als Antwort auf `hostCapabilities`.
+    case viewerCapabilities = 13
 }
 
 /// Ein Rahmen: 1 Byte Typ, 4 Byte Länge (Big Endian), danach die Nutzdaten.

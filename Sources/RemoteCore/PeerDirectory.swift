@@ -12,10 +12,15 @@ public struct PeerRecord: Codable, Equatable, Sendable, Identifiable {
     /// Darf diese Gegenstelle während einer Fernsteuerung Dateien an diesen Mac senden? Eigenes Recht, weil
     /// Steuern und Dateien schreiben zwei verschiedene Dinge sind.
     public var maySendFilesToThisMac: Bool
+    /// Teilt dieser Mac während einer Fernsteuerung die Zwischenablage mit dieser Gegenstelle? Gilt in beiden
+    /// Rollen und wirkt nur, wenn der andere Mac es ebenfalls eingeschaltet hat.
+    public var sharesClipboard: Bool
 
     public init(
-        id: String, name: String, mayControlThisMac: Bool, requiresConfirmation: Bool, maySendFilesToThisMac: Bool = false
+        id: String, name: String, mayControlThisMac: Bool, requiresConfirmation: Bool, maySendFilesToThisMac: Bool = false,
+        sharesClipboard: Bool = false
     ) {
+        self.sharesClipboard = sharesClipboard
         self.id = id
         self.name = name
         self.mayControlThisMac = mayControlThisMac
@@ -31,6 +36,7 @@ public struct PeerRecord: Codable, Equatable, Sendable, Identifiable {
         mayControlThisMac = try container.decode(Bool.self, forKey: .mayControlThisMac)
         requiresConfirmation = try container.decode(Bool.self, forKey: .requiresConfirmation)
         maySendFilesToThisMac = try container.decodeIfPresent(Bool.self, forKey: .maySendFilesToThisMac) ?? false
+        sharesClipboard = try container.decodeIfPresent(Bool.self, forKey: .sharesClipboard) ?? false
     }
 
     /// Neue Gegenstellen dürfen zunächst nichts; die Rechte werden bewusst erteilt.
@@ -87,8 +93,14 @@ public struct HostPeer: Equatable, Sendable {
     public var requiresConfirmation: Bool
     /// Darf diese Gegenstelle Dateien an diesen Mac senden?
     public var maySendFiles: Bool
+    /// Teilt der Host mit dieser Gegenstelle die Zwischenablage?
+    public var sharesClipboard: Bool
 
-    public init(credential: PairingCredential, name: String, requiresConfirmation: Bool, maySendFiles: Bool = false) {
+    public init(
+        credential: PairingCredential, name: String, requiresConfirmation: Bool, maySendFiles: Bool = false,
+        sharesClipboard: Bool = false
+    ) {
+        self.sharesClipboard = sharesClipboard
         self.credential = credential
         self.name = name
         self.requiresConfirmation = requiresConfirmation
@@ -123,6 +135,13 @@ public enum HostAdmission: Equatable, Sendable {
     public static func maySendFiles(provenIdentity: String?, peers: [HostPeer]) -> Bool {
         guard let provenIdentity else { return false }
         return peers.first { $0.credential.identity == provenIdentity }?.maySendFiles ?? false
+    }
+
+    /// Die Zwischenablage teilt der Host nur mit einer Gegenstelle, die sich ausgewiesen hat und für die es
+    /// eingeschaltet ist. Ohne Nachweis nie.
+    public static func sharesClipboard(provenIdentity: String?, peers: [HostPeer]) -> Bool {
+        guard let provenIdentity else { return false }
+        return peers.first { $0.credential.identity == provenIdentity }?.sharesClipboard ?? false
     }
 }
 

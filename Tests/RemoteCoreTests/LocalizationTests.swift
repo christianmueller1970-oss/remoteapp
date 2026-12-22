@@ -70,6 +70,9 @@ private enum Catalogs {
         "Senden abgebrochen.",
         "Der andere Mac kann keine Dateien empfangen – RemoteApp ist dort älter.",
         "Dateien lassen sich senden, sobald das Bild da ist.",
+        // Zwischenablage
+        "Zwischenablage mit dieser Gegenstelle teilen",
+        "Kopierter Text wird während einer Fernsteuerung in beide Richtungen ausgetauscht, wenn beide Macs das eingeschaltet haben. Passwörter, die ein Passwort-Manager als vertraulich kennzeichnet, werden nicht gesendet.",
     ]
     let changed = try Catalogs.entries().compactMap { entry -> String? in
         guard let german = entry.german else { return nil }

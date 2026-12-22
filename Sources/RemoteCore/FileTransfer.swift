@@ -95,6 +95,8 @@ public struct HostCapabilities: OptionSet, Sendable {
 
     /// Dieser Host nimmt von dieser Gegenstelle Dateien an.
     public static let fileTransfer = HostCapabilities(rawValue: 1 << 0)
+    /// Dieser Host teilt mit dieser Gegenstelle die Zwischenablage.
+    public static let clipboard = HostCapabilities(rawValue: 1 << 1)
 
     public init(decoding data: Data) { self.init(rawValue: data.first ?? 0) }
     public func encoded() -> Data { Data([rawValue]) }
