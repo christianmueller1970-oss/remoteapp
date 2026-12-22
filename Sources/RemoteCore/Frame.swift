@@ -12,6 +12,19 @@ public enum FrameType: UInt8, Sendable {
     case peerProof = 4
     /// Mitteilung, warum (noch) kein Bild kommt; Host → Viewer, nur an Gegenseiten mit ausgehandeltem Nachweis.
     case hostStatus = 5
+    /// Was der Host dieser Gegenstelle über Bild und Eingabe hinaus anbietet; Host → Viewer, nur an Gegenseiten
+    /// mit ausgehandeltem Nachweis.
+    case hostCapabilities = 6
+    /// Ankündigung einer Datei (Name, Grösse); Viewer → Host.
+    case fileStart = 7
+    /// Ein Stück der angekündigten Datei; Viewer → Host.
+    case fileChunk = 8
+    /// Ende der Datei mit Prüfsumme; Viewer → Host.
+    case fileEnd = 9
+    /// Antwort des Hosts auf Ankündigung oder Ende; Host → Viewer.
+    case fileReply = 10
+    /// Der Viewer bricht die laufende Datei ab; Viewer → Host.
+    case fileCancel = 11
 }
 
 /// Ein Rahmen: 1 Byte Typ, 4 Byte Länge (Big Endian), danach die Nutzdaten.

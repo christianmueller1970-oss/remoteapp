@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let warning = host.warning {
             menu.addItem(disabled("⚠︎ \(warning)"))
         }
+        if let file = host.lastReceivedFile {
+            menu.addItem(item(String(localized: "Received: \(file)"), #selector(showReceivedFile)))
+        }
         let toggle = item(String(localized: "Host active"), #selector(toggleHost))
         toggle.state = host.state.isOn ? .on : .off
         menu.addItem(toggle)
@@ -223,6 +226,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openScreenCaptureSettings() {
         openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+    }
+
+    /// Zeigt die zuletzt empfangene Datei im Finder; ist sie inzwischen verschoben, den Ordner «Downloads».
+    @objc private func showReceivedFile() {
+        guard let name = host.lastReceivedFile,
+              let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        else { return }
+        let file = downloads.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: file.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } else {
+            NSWorkspace.shared.open(downloads)
+        }
     }
 
     @objc private func openAccessibilitySettings() {

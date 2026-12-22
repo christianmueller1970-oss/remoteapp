@@ -129,3 +129,36 @@ private func credential(_ identity: String) throws -> PairingCredential {
     #expect(PairingKeyStore.account(for: PairingTransport.legacyIdentity) == "pairing-key")
     #expect(PairingKeyStore.account(for: "a1b2") == "peer-a1b2")
 }
+
+// MARK: - Recht «Dateien senden»
+
+@Test func sendingFilesIsASeparateRightAndOffByDefault() {
+    #expect(!PeerRecord.new(id: "a", name: "Eins").maySendFilesToThisMac)
+    #expect(!PeerRecord(id: "a", name: "Eins", mayControlThisMac: true, requiresConfirmation: false).maySendFilesToThisMac)
+    #expect(!(PeerDirectory.initial(hasLegacyKey: true).records.first?.maySendFilesToThisMac ?? true))
+}
+
+@Test func recordsStoredBeforeFileTransferReadAsNotAllowed() throws {
+    // So hat Version 0.4.5 eine Gegenstelle abgelegt.
+    let stored = #"{"records":[{"id":"a","name":"Eins","mayControlThisMac":true,"requiresConfirmation":false}]}"#
+    let directory = try JSONDecoder().decode(PeerDirectory.self, from: Data(stored.utf8))
+    let record = try #require(directory.record(id: "a"))
+    #expect(record.mayControlThisMac && !record.requiresConfirmation)
+    #expect(!record.maySendFilesToThisMac)
+
+    var changed = directory
+    changed.add(PeerRecord(id: "a", name: "Eins", mayControlThisMac: true, requiresConfirmation: false, maySendFilesToThisMac: true))
+    let reread = try JSONDecoder().decode(PeerDirectory.self, from: JSONEncoder().encode(changed))
+    #expect(reread.record(id: "a")?.maySendFilesToThisMac == true)
+}
+
+@Test func filesAreOnlyAcceptedFromAProvenPeerWithTheRight() throws {
+    let plain = HostPeer(credential: try credential("eigene"), name: "Eigene Macs", requiresConfirmation: false)
+    let trusted = HostPeer(credential: try credential("alice"), name: "Alice", requiresConfirmation: true, maySendFiles: true)
+    #expect(!plain.maySendFiles)
+    #expect(HostAdmission.maySendFiles(provenIdentity: "alice", peers: [plain, trusted]))
+    #expect(!HostAdmission.maySendFiles(provenIdentity: "eigene", peers: [plain, trusted]))
+    #expect(!HostAdmission.maySendFiles(provenIdentity: "fremd", peers: [plain, trusted]))
+    // Ohne Nachweis nie – auch wenn nur dieser eine Schlüssel in Frage kommt.
+    #expect(!HostAdmission.maySendFiles(provenIdentity: nil, peers: [trusted]))
+}

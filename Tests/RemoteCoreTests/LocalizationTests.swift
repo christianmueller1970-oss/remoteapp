@@ -55,7 +55,22 @@ private enum Catalogs {
 @Test func germanTextsMatchTheLastGermanOnlyVersion() throws {
     let fixture = Catalogs.repository.appendingPathComponent("Tests/RemoteCoreTests/Fixtures/german-v0.4.4.json")
     let baseline = Set(try JSONDecoder().decode([String].self, from: Data(contentsOf: fixture)))
-    let newSinceBaseline: Set<String> = []
+    let newSinceBaseline: Set<String> = [
+        // Dateiübertragung
+        "Darf Dateien an diesen Mac senden",
+        "Dateien, die am anderen Mac auf das Viewer-Fenster gezogen werden, landen im Ordner «Downloads» dieses Mac.",
+        "Empfangen: %@",
+        "«%@» wird gesendet … %@ von %@",
+        "«%@» gesendet – liegt im Ordner «Downloads» des anderen Mac.",
+        "Der andere Mac nimmt von diesem Mac keine Dateien an. Das lässt sich dort unter «Pairing …» erlauben.",
+        "Auf dem anderen Mac ist nicht genug Platz für «%@».",
+        "«%@» konnte nicht gesendet werden.",
+        "«%@» konnte nicht gelesen werden.",
+        "Ordner lassen sich nicht senden: «%@».",
+        "Senden abgebrochen.",
+        "Der andere Mac kann keine Dateien empfangen – RemoteApp ist dort älter.",
+        "Dateien lassen sich senden, sobald das Bild da ist.",
+    ]
     let changed = try Catalogs.entries().compactMap { entry -> String? in
         guard let german = entry.german else { return nil }
         let text = Catalogs.normalized(german)

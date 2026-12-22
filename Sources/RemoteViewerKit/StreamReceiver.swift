@@ -26,6 +26,16 @@ public final class StreamReceiver: @unchecked Sendable {
     public var onWaiting: (@Sendable (String) -> Void)?
     /// Der Host teilt mit, warum (noch) kein Bild kommt.
     public var onHostStatus: (@Sendable (HostStatus) -> Void)?
+    /// Der Host sagt, was er dieser Gegenstelle über Bild und Eingabe hinaus anbietet. Bleibt die Mitteilung
+    /// aus, ist der Host eine ältere Fassung.
+    public var onCapabilities: (@Sendable (HostCapabilities) -> Void)?
+    /// Fortschritt und Ergebnis gesendeter Dateien.
+    public var onFileEvent: (@Sendable (FileUploader.Event) -> Void)?
+    private var capabilities: HostCapabilities = []
+    /// Dateien lesen läuft neben der Sitzung: Liegt die Quelle auf einem trägen Netzlaufwerk, dürfen weder Bild
+    /// noch Eingabe noch der Abbruch hängen bleiben. `uploader` wird nur auf dieser Queue benutzt.
+    private let fileQueue = DispatchQueue(label: "net.funkwelt.remoteapp.viewer.files")
+    private let uploader: FileUploader
     /// Letzte Absage des Host; erklärt das folgende Ende der Verbindung.
     private var dismissal: HostStatus?
 
@@ -45,6 +55,15 @@ public final class StreamReceiver: @unchecked Sendable {
         connection = NWConnection(
             host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 7444,
             using: PairingTransport.parameters(credentials: [credential]))
+        let connection = connection
+        let fileQueue = fileQueue
+        uploader = FileUploader { frame, done in
+            nonisolated(unsafe) let done = done
+            connection.send(content: frame.encoded(), completion: .contentProcessed { error in
+                // Nach einem Fehler endet die Verbindung ohnehin.
+                if error == nil { fileQueue.async { done() } }
+            })
+        }
     }
 
     public func start() {
@@ -70,6 +89,9 @@ public final class StreamReceiver: @unchecked Sendable {
             self.onEnd = nil
             self.onWaiting = nil
             self.onHostStatus = nil
+            self.onCapabilities = nil
+            self.onFileEvent = nil
+            self.endUploads()
             self.connection.cancel()
         }
     }
@@ -96,6 +118,30 @@ public final class StreamReceiver: @unchecked Sendable {
         }
     }
 
+    /// Schickt Dateien an den Host, eine nach der anderen. Wirkt nur, wenn der Host Bild schickt und dieser
+    /// Gegenstelle Dateien erlaubt.
+    public func sendFiles(_ urls: [URL]) {
+        queue.async {
+            guard self.streamStarted, self.capabilities.contains(.fileTransfer) else { return }
+            self.fileQueue.async {
+                // Meldungen gehen über die Sitzungs-Queue hinaus, wie alle anderen Callbacks.
+                self.uploader.onEvent = { [weak self] event in
+                    self?.queue.async { self?.onFileEvent?(event) }
+                }
+                self.uploader.enqueue(urls)
+            }
+        }
+    }
+
+    /// Bricht die laufende Datei ab und verwirft die wartenden.
+    public func cancelFiles() {
+        fileQueue.async { self.uploader.cancelAll() }
+    }
+
+    private func endUploads() {
+        fileQueue.async { self.uploader.connectionEnded() }
+    }
+
     /// Liefert die Zähler seit dem letzten Aufruf und setzt sie zurück.
     public func takeStats() -> Stats {
         queue.sync {
@@ -115,10 +161,14 @@ public final class StreamReceiver: @unchecked Sendable {
                         try self.handle(frame)
                     }
                 } catch {
+                    self.endUploads()
                     self.connection.cancel()
                     self.onEnd?(localized("Invalid data stream: \(String(describing: error))"))
                     return
                 }
+            }
+            if error != nil || isComplete {
+                self.endUploads()
             }
             if let dismissal = self.dismissal, error != nil || isComplete {
                 self.onEnd?(dismissal.viewerMessage)
@@ -151,7 +201,15 @@ public final class StreamReceiver: @unchecked Sendable {
             guard let status = HostStatus(decoding: frame.payload) else { return }
             if status.isFinal { dismissal = status }
             onHostStatus?(status)
-        case .input, .peerProof:
+        case .hostCapabilities:
+            capabilities = HostCapabilities(decoding: frame.payload)
+            onCapabilities?(capabilities)
+        case .fileReply:
+            // Unlesbare Antworten übergehen.
+            if let reply = try? FileReply(decoding: frame.payload) {
+                fileQueue.async { self.uploader.handle(reply) }
+            }
+        case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel:
             break  // Laufen nur Viewer → Host.
         }
     }

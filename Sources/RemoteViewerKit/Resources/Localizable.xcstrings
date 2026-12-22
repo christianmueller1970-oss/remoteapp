@@ -2,12 +2,52 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "\"%@\" could not be read.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» konnte nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "\"%@\" could not be sent.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» konnte nicht gesendet werden."
+          }
+        }
+      }
+    },
+    "\"%@\" sent – it is in the Downloads folder of the other Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» gesendet – liegt im Ordner «Downloads» des anderen Mac."
+          }
+        }
+      }
+    },
     "%lld frames/s received, %lld passed to decoder, %lld kbit/s": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "%lld Bilder/s empfangen, %lld an Dekoder übergeben, %lld kbit/s"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
           }
         }
       }
@@ -42,12 +82,32 @@
         }
       }
     },
+    "Files can be sent as soon as the picture is there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateien lassen sich senden, sobald das Bild da ist."
+          }
+        }
+      }
+    },
     "Fit": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Einpassen"
+          }
+        }
+      }
+    },
+    "Folders cannot be sent: \"%@\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner lassen sich nicht senden: «%@»."
           }
         }
       }
@@ -72,12 +132,62 @@
         }
       }
     },
+    "Not enough free space on the other Mac for \"%@\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dem anderen Mac ist nicht genug Platz für «%@»."
+          }
+        }
+      }
+    },
+    "Sending \"%@\" … %@ of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» wird gesendet … %@ von %@"
+          }
+        }
+      }
+    },
+    "Sending cancelled.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden abgebrochen."
+          }
+        }
+      }
+    },
     "The host closed the connection": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Host hat die Verbindung beendet"
+          }
+        }
+      }
+    },
+    "The other Mac cannot receive files – its RemoteApp is older.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der andere Mac kann keine Dateien empfangen – RemoteApp ist dort älter."
+          }
+        }
+      }
+    },
+    "The other Mac does not accept files from this Mac. This can be allowed there under \"Pairing …\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der andere Mac nimmt von diesem Mac keine Dateien an. Das lässt sich dort unter «Pairing …» erlauben."
           }
         }
       }

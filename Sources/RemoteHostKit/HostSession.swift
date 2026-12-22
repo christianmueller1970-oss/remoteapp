@@ -31,6 +31,17 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var incoming = FrameDecoder()
     private let injector = InputInjector()
 
+    /// Dateien schreiben läuft neben der Sitzung: Ein hängender Zugriff auf die Platte (oder die Rückfrage von
+    /// macOS zum Ordner «Downloads») darf weder Bild noch Eingabe aufhalten.
+    private let fileQueue = DispatchQueue(label: "net.funkwelt.remoteapp.host.files")
+    /// Ablage des verbundenen Viewers; wird nur auf `fileQueue` benutzt.
+    private var fileSink: FileSink?
+    /// Empfangene, noch nicht geschriebene Bytes. Schreibt die Platte langsamer, als das Netz liefert, wird
+    /// getrennt, statt den Rückstand im Speicher wachsen zu lassen.
+    private var pendingFileBytes = 0
+    private static let maxPendingFileBytes = 32 * 1024 * 1024
+    private let filesDirectory: URL?
+
     private let listenHost: String
     private let peers: [HostPeer]
 
@@ -44,13 +55,16 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
 
     /// `listenHost` ist eine konkrete IPv4-Adresse (Loopback oder Tailscale), nie «alle Schnittstellen».
     /// `peers`: genau die Gegenstellen, die diesen Mac steuern dürfen – andere Schlüssel scheitern im Handshake.
-    public init(listenHost: String, port: UInt16, peers: [HostPeer]) throws {
+    /// `filesDirectory`: Zielordner für empfangene Dateien; ohne Angabe der Ordner «Downloads».
+    public init(listenHost: String, port: UInt16, peers: [HostPeer], filesDirectory: URL? = nil) throws {
         guard let nwPort = NWEndpoint.Port(rawValue: port), let address = IPv4Address(listenHost) else {
             throw HostError.invalidEndpoint
         }
         guard !peers.isEmpty else { throw HostError.noPeers }
         self.listenHost = listenHost
         self.peers = peers
+        self.filesDirectory = filesDirectory
+            ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         let parameters = PairingTransport.parameters(credentials: peers.map(\.credential))
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(address), port: nwPort)
         parameters.allowLocalEndpointReuse = true
@@ -198,7 +212,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             log("Peer not allowed: \(viewer.endpoint)")
             viewer.cancel()
         case .accept(let name, requiresConfirmation: false):
-            activate(viewer, peerName: name)
+            activate(viewer, peerName: name, provenIdentity: provenIdentity)
         case .accept(let name, requiresConfirmation: true):
             awaitingConfirmation = true
             let request = HostConfirmation(peerName: name, endpoint: "\(viewer.endpoint)") { [weak self] allowed in
@@ -206,7 +220,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                     guard let self, self.candidate === viewer, self.awaitingConfirmation else { return }
                     self.awaitingConfirmation = false
                     if allowed {
-                        self.activate(viewer, peerName: name)
+                        self.activate(viewer, peerName: name, provenIdentity: provenIdentity)
                     } else {
                         self.log("Connection declined at the Mac: \(viewer.endpoint)")
                         self.dismiss(viewer, with: .declined)
@@ -245,18 +259,64 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     }
 
     /// Erst hier bekommt der Viewer Bild und darf Eingaben schicken.
-    private func activate(_ viewer: NWConnection, peerName: String?) {
+    private func activate(_ viewer: NWConnection, peerName: String?, provenIdentity: String?) {
         guard candidate === viewer else { return }
         candidate = nil
         connection = viewer
         gate.reset()
         needsKeyframe = true
         emit(.viewerConnected(endpoint: "\(viewer.endpoint)", peer: peerName))
+        prepareFiles(for: viewer, allowed: HostAdmission.maySendFiles(provenIdentity: provenIdentity, peers: peers))
         receiveInput(viewer)
         Task { await self.startCapture(for: viewer) }
     }
 
-    /// Rückkanal: der Viewer schickt ausschliesslich Eingabe-Rahmen.
+    // MARK: - Dateien
+
+    /// Sagt dem Viewer, ob er Dateien senden darf, und richtet die Ablage ein. Ältere Gegenseiten ohne
+    /// ausgehandelten Nachweis kennen die Rahmen nicht und bekommen nichts.
+    private func prepareFiles(for viewer: NWConnection, allowed: Bool) {
+        pendingFileBytes = 0
+        guard PairingTransport.supportsPeerProof(viewer) else { return }
+        let directory = allowed ? filesDirectory : nil
+        let sink = FileSink(directory: directory)
+        sink.onReceived = { [weak self] name in self?.emit(.fileReceived(name: name)) }
+        sink.onNote = { [weak self] text in self?.log(text) }
+        fileSink = sink
+        if directory != nil {
+            fileQueue.async { sink.removeLeftovers() }
+        }
+        let capabilities: HostCapabilities = directory != nil ? [.fileTransfer] : []
+        viewer.send(
+            content: Frame(type: .hostCapabilities, payload: capabilities.encoded()).encoded(),
+            completion: .contentProcessed { _ in })
+    }
+
+    /// Reicht einen Datei-Rahmen an die Ablage weiter und schickt deren Antworten zurück.
+    private func receiveFile(_ frame: Frame, from viewer: NWConnection) {
+        guard let sink = fileSink else { return }
+        let size = frame.payload.count
+        pendingFileBytes += size
+        guard pendingFileBytes <= Self.maxPendingFileBytes else {
+            log("File data arrives faster than it can be written, disconnecting: \(viewer.endpoint)")
+            viewer.cancel()
+            return
+        }
+        fileQueue.async {
+            let replies = sink.handle(frame)
+            self.queue.async {
+                guard self.connection === viewer else { return }
+                self.pendingFileBytes -= size
+                for reply in replies {
+                    viewer.send(
+                        content: Frame(type: .fileReply, payload: reply.encoded()).encoded(),
+                        completion: .contentProcessed { _ in })
+                }
+            }
+        }
+    }
+
+    /// Rückkanal: der Viewer schickt Eingaben und, falls erlaubt, Dateien.
     private func receiveInput(_ connection: NWConnection) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self, self.connection === connection else { return }
@@ -264,10 +324,16 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 self.incoming.append(data)
                 do {
                     while let frame = try self.incoming.next() {
-                        guard frame.type == .input else { continue }
-                        // Unbekannte Ereignisarten (neuerer Viewer) überspringen statt trennen.
-                        if let event = try? InputEvent(decoding: frame.payload) {
-                            self.injector.handle(event)
+                        switch frame.type {
+                        case .input:
+                            // Unbekannte Ereignisarten (neuerer Viewer) überspringen statt trennen.
+                            if let event = try? InputEvent(decoding: frame.payload) {
+                                self.injector.handle(event)
+                            }
+                        case .fileStart, .fileChunk, .fileEnd, .fileCancel:
+                            self.receiveFile(frame, from: connection)
+                        case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply:
+                            break  // Hat auf dem Rückkanal nichts verloren.
                         }
                     }
                 } catch {
@@ -296,6 +362,12 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         emit(.viewerDisconnected)
         connection = nil
         injector.releaseAll()
+        // Eine halbe Datei bleibt nicht liegen.
+        if let sink = fileSink {
+            fileQueue.async { sink.connectionEnded() }
+        }
+        fileSink = nil
+        pendingFileBytes = 0
         gate.reset()
         let oldStream = stream
         stream = nil

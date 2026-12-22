@@ -16,13 +16,14 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - Clear hints in the viewer and in the connect window when something is missing (confirmation on the host, Tailscale not connected)
 - The host waits for Tailscale and starts on its own, for example after the Mac restarts
 - Interface in English and German, following the system language of the Mac
+- Send files to the controlled Mac by dragging them onto the viewer window – only if that Mac has allowed it for this peer
 
 ## What it does not do
 
 - No connection without Tailscale, no relay server, nothing over the open internet
 - Only one viewer per host at a time
 - No access to the login or lock screen
-- No file transfer, no audio, no shared clipboard
+- No file transfer from the controlled Mac back, no folders, no audio, no shared clipboard
 - macOS only, no other systems
 
 ## Requirements
@@ -56,7 +57,7 @@ Without further settings the app is only ad hoc signed. That is enough for tryin
 1. Start RemoteApp on both Macs. It only appears in the menu bar.
 2. On one Mac, open "Pairing …", enter a name for the peer and choose "Generate new key", then "Copy key".
 3. On the other Mac, enter a name under "Pairing …", paste the key and choose "Import".
-4. On the Mac that is to be controlled: turn on "May control this Mac" for the peer, and "Connection must be confirmed on this Mac" if you want that. Then turn on "Host active" in the menu and grant the two permissions.
+4. On the Mac that is to be controlled: turn on "May control this Mac" for the peer, and "Connection must be confirmed on this Mac" if you want that. "May send files to this Mac" is a separate permission and off by default. Then turn on "Host active" in the menu and grant the two permissions.
 5. On the controlling Mac, choose "Connect to …". The other Macs of the tailnet are listed, showing whether they are online; a click fills the address field. Typing still works: the Tailscale address or Tailscale device name of the host, for example `100.64.0.2` or `mac-studio`.
 
 The host listens only on the Tailscale address of the Mac; the default port is 7444.
@@ -79,6 +80,7 @@ swift run RemoteViewer 100.64.0.2 7444 --stats 10   # no window, measurements on
 - This cipher suite offers no forward secrecy. The layer below provides it: Tailscale (WireGuard). The app is therefore deliberately limited to Tailscale.
 - The keys are stored only in the macOS keychain.
 - The app runs without a sandbox, because system-wide screen capture and input injection are not compatible with it.
+- Receiving files is a separate permission per peer, off by default. Files only go to the Downloads folder, never replace an existing file, are marked like a download (quarantine) and are never opened. There is no size limit except that 1 GB must remain free on the volume: a peer with this permission can fill most of the disk.
 - The code has not undergone an independent security review.
 
 ## Structure

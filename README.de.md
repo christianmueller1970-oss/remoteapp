@@ -14,6 +14,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Wahlweise Rückfrage am Host, bevor eine Gegenstelle steuern darf
 - Start bei der Anmeldung, automatische Updates (Sparkle)
 - Oberfläche auf Deutsch und Englisch, je nach Systemsprache des Mac
+- Dateien an den gesteuerten Mac senden, indem man sie auf das Viewer-Fenster zieht – nur, wenn dieser Mac es der Gegenstelle erlaubt hat
 - Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
 - Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
 
@@ -22,7 +23,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Keine Verbindung ohne Tailscale, kein Relay-Server, nichts über das offene Internet
 - Nur ein Viewer gleichzeitig pro Host
 - Kein Zugriff auf den Anmelde- oder Sperrbildschirm
-- Keine Dateiübertragung, kein Ton, keine gemeinsame Zwischenablage
+- Keine Dateiübertragung vom gesteuerten Mac zurück, keine Ordner, kein Ton, keine gemeinsame Zwischenablage
 - Nur macOS, keine anderen Systeme
 
 ## Voraussetzungen
@@ -56,7 +57,7 @@ Ohne weitere Einstellung wird nur ad hoc signiert. Das reicht zum Ausprobieren, 
 1. Auf beiden Macs RemoteApp starten. Sie erscheint nur in der Menüleiste.
 2. Auf dem einen Mac «Pairing …» öffnen, einen Namen für die Gegenstelle eingeben und «Neuen Schlüssel erzeugen» wählen, dann «Schlüssel kopieren».
 3. Auf dem anderen Mac unter «Pairing …» einen Namen eingeben, den Schlüssel einfügen und «Übernehmen» wählen.
-4. Auf dem Mac, der gesteuert werden soll: bei der Gegenstelle «Darf diesen Mac steuern» einschalten, bei Bedarf auch «Verbindung muss an diesem Mac bestätigt werden». Dann «Host aktiv» im Menü einschalten und die beiden Rechte erteilen.
+4. Auf dem Mac, der gesteuert werden soll: bei der Gegenstelle «Darf diesen Mac steuern» einschalten, bei Bedarf auch «Verbindung muss an diesem Mac bestätigt werden». «Darf Dateien an diesen Mac senden» ist ein eigenes Recht und standardmässig aus. Dann «Host aktiv» im Menü einschalten und die beiden Rechte erteilen.
 5. Auf dem steuernden Mac «Verbinden mit …» wählen. Die anderen Macs des Tailnets stehen zur Auswahl, mit Anzeige, ob sie online sind; ein Klick füllt das Adressfeld. Von Hand geht es weiterhin: Tailscale-Adresse oder Tailscale-Gerätename des Hosts, zum Beispiel `100.64.0.2` oder `mac-studio`.
 
 Der Host lauscht ausschliesslich auf der Tailscale-Adresse des Mac, Standard-Port ist 7444.
@@ -79,6 +80,7 @@ swift run RemoteViewer 100.64.0.2 7444 --stats 10   # ohne Fenster, nur Messwert
 - Diese Suite bietet keine Forward Secrecy. Dafür sorgt die Schicht darunter: Tailscale (WireGuard). Die App ist deshalb bewusst auf Tailscale beschränkt.
 - Die Schlüssel liegen nur im macOS-Schlüsselbund.
 - Die App läuft ohne Sandbox, weil systemweite Bildschirmaufnahme und Eingabe-Injektion sich nicht damit vertragen.
+- Dateien zu empfangen ist ein eigenes Recht je Gegenstelle, standardmässig aus. Dateien landen nur im Ordner «Downloads», ersetzen nie eine vorhandene Datei, werden wie ein Download gekennzeichnet (Quarantäne) und nie geöffnet. Eine Grössengrenze gibt es nicht, ausser dass 1 GB auf dem Volume frei bleiben muss: Eine Gegenstelle mit diesem Recht kann die Platte weitgehend füllen.
 - Der Code hat keine unabhängige Sicherheitsprüfung durchlaufen.
 
 ## Aufbau

@@ -36,7 +36,9 @@ final class PeerStore {
     func hostPeers() throws -> [HostPeer] {
         try records.filter(\.mayControlThisMac).compactMap { record in
             try credential(for: record.id).map {
-                HostPeer(credential: $0, name: record.name, requiresConfirmation: record.requiresConfirmation)
+                HostPeer(
+                    credential: $0, name: record.name, requiresConfirmation: record.requiresConfirmation,
+                    maySendFiles: record.maySendFilesToThisMac)
             }
         }
     }

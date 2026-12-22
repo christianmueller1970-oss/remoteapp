@@ -22,6 +22,8 @@ final class HostController {
     }
     /// Letzte Meldung, die für den Nutzer wichtig ist (z. B. fehlendes Recht).
     private(set) var warning: String?
+    /// Name der zuletzt empfangenen Datei im Ordner «Downloads», seit dem Programmstart.
+    private(set) var lastReceivedFile: String?
     var onChange: (() -> Void)?
     /// Eine Gegenstelle verlangt eine Bestätigung am Mac.
     var onConfirmation: ((HostConfirmation) -> Void)?
@@ -180,6 +182,9 @@ final class HostController {
             onChange?()
         case .inputBlocked:
             warning = String(localized: "Input is being discarded – the \"Accessibility\" permission is missing")
+            onChange?()
+        case .fileReceived(let name):
+            lastReceivedFile = name
             onChange?()
         case .captureStarted, .stopped, .note:
             break

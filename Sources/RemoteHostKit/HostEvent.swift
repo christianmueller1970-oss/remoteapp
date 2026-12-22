@@ -16,6 +16,8 @@ public enum HostEvent: Sendable {
     case inputBlocked
     case stopped
     /// Übrige Meldungen ohne eigene Bedeutung für die Oberfläche.
+    /// Eine Datei der Gegenstelle liegt vollständig im Zielordner; `name` ist ihr Name dort.
+    case fileReceived(name: String)
     case note(String)
 
     public var message: String {
@@ -38,6 +40,8 @@ public enum HostEvent: Sendable {
             "Input discarded: the \"Accessibility\" permission is missing (System Settings → Privacy & Security → Accessibility, for the program running the host)."
         case .stopped:
             "Host stopped"
+        case .fileReceived(let name):
+            "File received: \(name)"
         case .note(let text):
             text
         }

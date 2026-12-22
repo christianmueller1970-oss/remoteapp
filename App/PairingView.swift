@@ -87,6 +87,9 @@ struct PairingView: View {
                 Toggle("May control this Mac", isOn: binding(record, \.mayControlThisMac))
                 Toggle("Connection must be confirmed on this Mac", isOn: binding(record, \.requiresConfirmation))
                     .disabled(!record.mayControlThisMac)
+                Toggle("May send files to this Mac", isOn: binding(record, \.maySendFilesToThisMac))
+                    .disabled(!record.mayControlThisMac)
+                    .help("Files dragged onto the viewer window on the other Mac are saved to the Downloads folder of this Mac.")
                 HStack {
                     Text(revealed[record.id] ?? String(repeating: "•", count: 24))
                         .font(.system(.caption, design: .monospaced))
@@ -125,6 +128,13 @@ struct PairingView: View {
                 var changed = record
                 changed[keyPath: keyPath] = value
                 store.update(changed)
+                if value, keyPath == \PeerRecord.maySendFilesToThisMac {
+                    // macOS fragt beim ersten Zugriff auf «Downloads» nach. Besser jetzt, solange jemand am Mac
+                    // sitzt, als später mitten in einer Fernsteuerung.
+                    if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                        _ = try? FileManager.default.contentsOfDirectory(atPath: downloads.path)
+                    }
+                }
                 reload()
             })
     }

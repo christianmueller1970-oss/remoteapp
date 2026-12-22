@@ -222,6 +222,16 @@
         }
       }
     },
+    "Files dragged onto the viewer window on the other Mac are saved to the Downloads folder of this Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateien, die am anderen Mac auf das Viewer-Fenster gezogen werden, landen im Ordner «Downloads» dieses Mac."
+          }
+        }
+      }
+    },
     "Generate new key": {
       "localizations": {
         "de": {
@@ -442,6 +452,16 @@
         }
       }
     },
+    "May send files to this Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darf Dateien an diesen Mac senden"
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "de": {
@@ -558,6 +578,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "RemoteApp beenden"
+          }
+        }
+      }
+    },
+    "Received: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empfangen: %@"
           }
         }
       }

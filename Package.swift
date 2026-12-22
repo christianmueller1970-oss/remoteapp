@@ -24,5 +24,7 @@ let package = Package(
         .executableTarget(name: "RemoteViewer", dependencies: ["RemoteCore", "RemoteViewerKit"]),
         // Fixtures werden über ihren Pfad gelesen, nicht als Ressource gebündelt.
         .testTarget(name: "RemoteCoreTests", dependencies: ["RemoteCore"], exclude: ["Fixtures"]),
+        // Enthält auch den Durchlauf Viewer → Host ohne Netz, darum beide Seiten.
+        .testTarget(name: "RemoteHostKitTests", dependencies: ["RemoteCore", "RemoteHostKit", "RemoteViewerKit"]),
     ]
 )

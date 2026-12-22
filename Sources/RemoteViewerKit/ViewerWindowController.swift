@@ -15,6 +15,10 @@ final class VideoView: NSView {
     var onZoomStep: ((_ larger: Bool) -> Void)?
     /// Vergrösserung oder Ausschnitt haben sich geändert.
     var onViewportChange: (() -> Void)?
+    /// Dateien schweben über dem Fenster: Dürfen sie hier abgelegt werden?
+    var onFileDrag: (() -> Bool)?
+    /// Dateien wurden auf das Fenster gezogen.
+    var onFileDrop: (([URL]) -> Void)?
 
     /// Breite des Randstreifens, in dem der Ausschnitt mitwandert, und Schrittweite je Takt direkt am Rand.
     private static let edgeMargin: CGFloat = 36
@@ -30,6 +34,20 @@ final class VideoView: NSView {
         // Die Lage bestimmt `viewport`; das Seitenverhältnis stimmt dadurch bereits.
         displayLayer.videoGravity = .resize
         layer?.addSublayer(displayLayer)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    // MARK: - Dateien ablegen
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onFileDrag?() == true ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let objects = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        guard let urls = objects as? [URL], !urls.isEmpty else { return false }
+        onFileDrop?(urls)
+        return true
     }
 
     @available(*, unavailable)
@@ -229,6 +247,13 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     /// Mitteilung des Host mittig im Fenster, solange kein Bild kommt.
     private let notice = NSTextField(wrappingLabelWithString: "")
     private var noticeState = ViewerNotice() { didSet { showNotice(noticeState.text) } }
+    /// Was der Host anbietet; `nil`, solange er nichts dazu gesagt hat (ältere Fassung).
+    private var hostCapabilities: HostCapabilities?
+    /// Leiste unten im Fenster: Fortschritt und Ergebnis gesendeter Dateien.
+    private let transferBar = NSStackView()
+    private let transferLabel = NSTextField(labelWithString: "")
+    private let transferCancel = NSButton(title: "", target: nil, action: nil)
+    private var transferHide: DispatchWorkItem?
 
     /// Ursprünglicher gemeinsamer Schlüssel (Kommandozeile).
     public convenience init(host: String, port: UInt16, key: Data) {
@@ -262,6 +287,9 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         videoView.onViewportChange = { [weak self] in self?.syncZoomControl() }
         videoView.onZoomStep = { [weak self] larger in self?.stepZoom(larger: larger) }
         addNotice()
+        addTransferBar()
+        videoView.onFileDrag = { [weak self] in self?.acceptsFiles() ?? false }
+        videoView.onFileDrop = { [weak self] urls in self?.receiver.sendFiles(urls) }
         // Das Fenster gehört diesem Objekt; AppKit soll es beim Schliessen nicht selbst freigeben.
         window.isReleasedWhenClosed = false
         window.delegate = self
@@ -295,9 +323,16 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
                 viewerLog(status.viewerMessage)
             }
         }
+        receiver.onCapabilities = { [weak self] capabilities in
+            DispatchQueue.main.async { self?.hostCapabilities = capabilities }
+        }
+        receiver.onFileEvent = { [weak self] event in
+            DispatchQueue.main.async { self?.showTransfer(event) }
+        }
         receiver.onEnd = { [weak self] reason in
             DispatchQueue.main.async {
                 self?.ended = true
+                self?.hideTransfer()
                 self?.noticeState.connectionEnded(reason: reason)
                 self?.window?.title = "RemoteViewer – \(reason)"
                 viewerLog(reason)
@@ -365,6 +400,82 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     private func showNotice(_ text: String?) {
         notice.stringValue = text ?? ""
         notice.isHidden = text == nil
+    }
+
+    // MARK: - Dateien senden
+
+    private func addTransferBar() {
+        transferLabel.textColor = .white
+        transferLabel.lineBreakMode = .byTruncatingMiddle
+        transferLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        transferCancel.title = FileTransferText.cancel
+        transferCancel.bezelStyle = .rounded
+        transferCancel.controlSize = .small
+        transferCancel.target = self
+        transferCancel.action = #selector(cancelTransfer)
+        // Der Fokus bleibt beim Bild, sonst gingen Tasten nicht mehr an den Host.
+        transferCancel.refusesFirstResponder = true
+        transferBar.orientation = .horizontal
+        transferBar.spacing = 12
+        transferBar.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
+        transferBar.addArrangedSubview(transferLabel)
+        transferBar.addArrangedSubview(transferCancel)
+        transferBar.wantsLayer = true
+        transferBar.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
+        transferBar.layer?.cornerRadius = 8
+        transferBar.isHidden = true
+        transferBar.translatesAutoresizingMaskIntoConstraints = false
+        videoView.addSubview(transferBar)
+        NSLayoutConstraint.activate([
+            transferBar.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
+            transferBar.bottomAnchor.constraint(equalTo: videoView.bottomAnchor, constant: -16),
+            transferBar.widthAnchor.constraint(lessThanOrEqualTo: videoView.widthAnchor, multiplier: 0.9),
+        ])
+    }
+
+    /// Beim Hineinziehen: Geht es nicht, steht in der Leiste, warum.
+    private func acceptsFiles() -> Bool {
+        if ended || dimensions == nil {
+            showTransfer(text: FileTransferText.notConnected, running: false)
+        } else if let hostCapabilities {
+            if hostCapabilities.contains(.fileTransfer) { return true }
+            showTransfer(text: FileTransferText.notAllowed, running: false)
+        } else {
+            showTransfer(text: FileTransferText.unsupported, running: false)
+        }
+        return false
+    }
+
+    private func showTransfer(_ event: FileUploader.Event) {
+        guard !ended else { return }
+        var running = false
+        if case .progress = event { running = true }
+        let text = FileTransferText.text(for: event)
+        if !running { viewerLog(text) }
+        showTransfer(text: text, running: running)
+    }
+
+    /// `running`: Eine Datei ist unterwegs – dann bleibt die Leiste stehen und bietet den Abbruch an.
+    private func showTransfer(text: String, running: Bool) {
+        transferHide?.cancel()
+        transferHide = nil
+        transferLabel.stringValue = text
+        transferCancel.isHidden = !running
+        transferBar.isHidden = false
+        guard !running else { return }
+        let hide = DispatchWorkItem { [weak self] in self?.hideTransfer() }
+        transferHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: hide)
+    }
+
+    private func hideTransfer() {
+        transferHide?.cancel()
+        transferHide = nil
+        transferBar.isHidden = true
+    }
+
+    @objc private func cancelTransfer() {
+        receiver.cancelFiles()
     }
 
     // MARK: - Darstellung

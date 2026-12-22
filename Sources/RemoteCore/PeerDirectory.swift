@@ -9,12 +9,28 @@ public struct PeerRecord: Codable, Equatable, Sendable, Identifiable {
     public var mayControlThisMac: Bool
     /// Muss eine Verbindung dieser Gegenstelle am Mac bestätigt werden?
     public var requiresConfirmation: Bool
+    /// Darf diese Gegenstelle während einer Fernsteuerung Dateien an diesen Mac senden? Eigenes Recht, weil
+    /// Steuern und Dateien schreiben zwei verschiedene Dinge sind.
+    public var maySendFilesToThisMac: Bool
 
-    public init(id: String, name: String, mayControlThisMac: Bool, requiresConfirmation: Bool) {
+    public init(
+        id: String, name: String, mayControlThisMac: Bool, requiresConfirmation: Bool, maySendFilesToThisMac: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.mayControlThisMac = mayControlThisMac
         self.requiresConfirmation = requiresConfirmation
+        self.maySendFilesToThisMac = maySendFilesToThisMac
+    }
+
+    /// Einträge aus Fassungen vor der Dateiübertragung kennen das Recht nicht: Sie lesen sich als «nicht erlaubt».
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        mayControlThisMac = try container.decode(Bool.self, forKey: .mayControlThisMac)
+        requiresConfirmation = try container.decode(Bool.self, forKey: .requiresConfirmation)
+        maySendFilesToThisMac = try container.decodeIfPresent(Bool.self, forKey: .maySendFilesToThisMac) ?? false
     }
 
     /// Neue Gegenstellen dürfen zunächst nichts; die Rechte werden bewusst erteilt.
@@ -69,11 +85,14 @@ public struct HostPeer: Equatable, Sendable {
     public var credential: PairingCredential
     public var name: String
     public var requiresConfirmation: Bool
+    /// Darf diese Gegenstelle Dateien an diesen Mac senden?
+    public var maySendFiles: Bool
 
-    public init(credential: PairingCredential, name: String, requiresConfirmation: Bool) {
+    public init(credential: PairingCredential, name: String, requiresConfirmation: Bool, maySendFiles: Bool = false) {
         self.credential = credential
         self.name = name
         self.requiresConfirmation = requiresConfirmation
+        self.maySendFiles = maySendFiles
     }
 }
 
@@ -97,6 +116,13 @@ public enum HostAdmission: Equatable, Sendable {
         // Sonst könnte es jede sein: die strengste Einstellung gilt, damit sich eine Rückfrage nicht umgehen lässt.
         guard !peers.isEmpty else { return .reject }
         return .accept(name: nil, requiresConfirmation: peers.contains { $0.requiresConfirmation })
+    }
+
+    /// Dateien nimmt der Host nur von einer Gegenstelle an, die sich ausgewiesen hat und das Recht besitzt.
+    /// Ohne Nachweis (ältere Fassung) nie – auch nicht, wenn nur ein Schlüssel in Frage kommt.
+    public static func maySendFiles(provenIdentity: String?, peers: [HostPeer]) -> Bool {
+        guard let provenIdentity else { return false }
+        return peers.first { $0.credential.identity == provenIdentity }?.maySendFiles ?? false
     }
 }
 
