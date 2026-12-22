@@ -37,7 +37,6 @@ fi
 
 VERSION=$(awk -F'"' '/MARKETING_VERSION:/ {print $2}' project.yml)
 [[ -n "$VERSION" ]] || fail "Version nicht in project.yml gefunden."
-BUILD=$(git rev-list --count HEAD)
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -68,7 +67,7 @@ fi
 SYNC=(rsync -a --checksum --delete --exclude .git --exclude .build --exclude .swiftpm "$WORK/export/" "$PUBLIC_DIR/")
 # Nur Übertragungen («>») und Löschungen («*deleting») zählen; reine Zeitstempel-Unterschiede nicht.
 changes() { $SYNC --dry-run --itemize-changes | awk '$1 ~ /^[>*]/ {print "  " $0}'; }
-print "Version $VERSION, Build $BUILD, Branch $BRANCH – Export ohne persönliche Angaben."
+print "Version $VERSION, Branch $BRANCH – Export ohne persönliche Angaben."
 
 # Die Vorschau holt nur den Stand des öffentlichen Repos (fetch), Branch und Dateien des Klons bleiben unberührt.
 git -C "$PUBLIC_DIR" fetch -q
@@ -111,7 +110,11 @@ if [[ -z "$(git -C "$PUBLIC_DIR" status --porcelain)" ]]; then
     print "Der öffentliche Klon ist bereits auf diesem Stand – nichts zu veröffentlichen."
     exit 0
 fi
-git -C "$PUBLIC_DIR" commit -q -m "RemoteApp $VERSION (Build $BUILD)"
+# Ohne Build-Nummer: Sie zählt die Commits dieses Repos und weicht vom veröffentlichten Build ab, sobald nach
+# dem Release noch etwas dazukommt. Ein zweiter Stand zur selben Version heisst «Nachtrag».
+SUBJECT="RemoteApp $VERSION"
+[[ "$(git -C "$PUBLIC_DIR" log -1 --format=%s)" == "$SUBJECT"* ]] && SUBJECT="RemoteApp $VERSION, Nachtrag"
+git -C "$PUBLIC_DIR" commit -q -m "$SUBJECT"
 git -C "$PUBLIC_DIR" push -q \
     || fail "Push gescheitert. Der Commit liegt im öffentlichen Klon; ein erneuter Aufruf mit --push holt den Push nach."
-print "Veröffentlicht: RemoteApp $VERSION (Build $BUILD)."
+print "Veröffentlicht: $SUBJECT."

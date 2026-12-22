@@ -27,6 +27,12 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Tailscale auf beiden Macs, im selben Tailnet angemeldet und verbunden
 - Am Host die Rechte «Bildschirmaufnahme» und «Bedienungshilfen» (die App bietet beide im Menü an)
 
+## Fertige App laden
+
+Die fertige App liegt als ZIP im Release-Repo: <https://github.com/christianmueller1970-oss/remote-app-releases/releases/latest>
+
+Ab Version 0.4.3 ist sie mit einer Developer ID signiert und von Apple notarisiert. ZIP entpacken, `RemoteApp.app` in den Ordner «Programme» legen und starten. Danach hält sich die App selbst aktuell; im Menü lässt sich auch von Hand nach Updates suchen.
+
 ## Bauen
 
 Zum Bauen braucht es Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
