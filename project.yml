@@ -1,0 +1,59 @@
+# Xcode-Projekt für die App «RemoteApp». Erzeugen mit: xcodegen
+# Das erzeugte RemoteApp.xcodeproj wird nicht eingecheckt.
+name: RemoteApp
+options:
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: App/Signing.xcconfig
+  Release: App/Signing.xcconfig
+packages:
+  RemoteAppPackage:
+    path: .
+  # Update-Bibliothek, bewusst auf eine feste Version gepinnt (läuft mit den Rechten der App).
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
+targets:
+  RemoteApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+        excludes:
+          - "*.xcconfig"
+          - "*.xcconfig.example"
+          - "Info.plist"
+    dependencies:
+      - package: RemoteAppPackage
+        product: RemoteCore
+      - package: RemoteAppPackage
+        product: RemoteHostKit
+      - package: RemoteAppPackage
+        product: RemoteViewerKit
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.funkwelt.remoteapp
+        PRODUCT_NAME: RemoteApp
+        MARKETING_VERSION: "0.4.2"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        # Ergänzt die erzeugte Info.plist um die Update-Schlüssel (Sparkle), die Xcode nicht selbst kennt.
+        INFOPLIST_FILE: App/Info.plist
+        # Appcast im öffentlichen Release-Repo und öffentlicher Sparkle-Schlüssel (EdDSA). Der private Schlüssel
+        # liegt nur im Schlüsselbund des DEV-Mac (Konto net.funkwelt.remoteapp), nie im Repo.
+        UPDATE_FEED_URL: "https://raw.githubusercontent.com/christianmueller1970-oss/remote-app-releases/main/appcast.xml"
+        UPDATE_PUBLIC_KEY: "iLpAfRuPSqKeld/qB1/DtYbyrFE499uJdWE1OtpZzwo="
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_CFBundleDisplayName: RemoteApp
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ENABLE_HARDENED_RUNTIME: YES
+        # Keine Sandbox: CGEvent-Eingabe und systemweite Bildschirmaufnahme vertragen sich nicht damit.
+        ENABLE_APP_SANDBOX: NO
+      configs:
+        Release:
+          # Kein Debugger-Anhängen in der ausgelieferten Fassung (sonst trägt sie get-task-allow).
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO

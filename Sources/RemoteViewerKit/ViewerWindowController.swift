@@ -1,0 +1,553 @@
+import AppKit
+import AVFoundation
+import CoreMedia
+import RemoteCore
+
+/// Zeigt das entfernte Bild (ganz oder als Ausschnitt) und greift Mauseingaben ab.
+final class VideoView: NSView {
+    /// Dekodiert und zeigt die kodierten Bilder. Liegt als Unterlayer in der Ansicht, damit es grösser sein
+    /// kann als das Fenster (Zoom) – die Ansicht schneidet ab.
+    let displayLayer = AVSampleBufferDisplayLayer()
+    private(set) var viewport = Viewport()
+    var onInput: ((InputEvent) -> Void)?
+    /// Die Zwei-Finger-Geste verlangt die nächste Zoomstufe; umgestellt wird über die Fenstersteuerung,
+    /// damit Auswahl, Fenstergrösse und gemerkte Einstellung mitziehen.
+    var onZoomStep: ((_ larger: Bool) -> Void)?
+    /// Vergrösserung oder Ausschnitt haben sich geändert.
+    var onViewportChange: (() -> Void)?
+
+    /// Breite des Randstreifens, in dem der Ausschnitt mitwandert, und Schrittweite je Takt direkt am Rand.
+    private static let edgeMargin: CGFloat = 36
+    private static let edgeStep: CGFloat = 28
+    private var panTimer: Timer?
+    private var pinch: CGFloat = 0
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.masksToBounds = true
+        // Die Lage bestimmt `viewport`; das Seitenverhältnis stimmt dadurch bereits.
+        displayLayer.videoGravity = .resize
+        layer?.addSublayer(displayLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("nicht unterstützt")
+    }
+
+    override func layout() {
+        super.layout()
+        viewport.viewSize = bounds.size
+        applyViewport()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            panTimer?.invalidate()
+            panTimer = nil
+        }
+    }
+
+    // MARK: - Ausschnitt
+
+    func setVideoSize(_ size: CGSize) {
+        viewport.videoSize = size
+        applyViewport()
+    }
+
+    /// `nil` = einpassen. Die Bildstelle unter dem Mauszeiger bleibt stehen, wenn er über der Ansicht ist.
+    func setZoom(_ zoom: Double?) {
+        viewport.setZoom(zoom, anchor: pointerLocation())
+        applyViewport()
+    }
+
+    func stepZoom(larger: Bool) {
+        setZoom(viewport.steppedZoom(larger: larger))
+    }
+
+    private func applyViewport() {
+        moveLayer()
+        updatePanTimer()
+        onViewportChange?()
+    }
+
+    private func moveLayer() {
+        let frame = viewport.videoFrame
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // `viewport` rechnet von oben, der Layer von unten.
+        displayLayer.frame = CGRect(
+            x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
+        CATransaction.commit()
+    }
+
+    /// Mausposition in der Ansicht, Ursprung oben links; `nil`, wenn der Zeiger nicht darüber ist.
+    private func pointerLocation() -> CGPoint? {
+        guard let window else { return nil }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(point) || point.x == bounds.maxX || point.y == bounds.maxY else { return nil }
+        return CGPoint(x: point.x, y: bounds.height - point.y)
+    }
+
+    /// Solange nur ein Ausschnitt zu sehen ist, wandert er mit, wenn der Zeiger am Rand steht –
+    /// auch wenn die Maus dort ruht, deshalb ein Takt statt der Mausereignisse.
+    private func updatePanTimer() {
+        if viewport.isCropped, window != nil {
+            guard panTimer == nil else { return }
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.panTick() }
+            }
+            // Läuft auch, während eine Maustaste gehalten wird (Ziehen über den Rand hinaus).
+            RunLoop.main.add(timer, forMode: .common)
+            panTimer = timer
+        } else {
+            panTimer?.invalidate()
+            panTimer = nil
+        }
+    }
+
+    private func panTick() {
+        guard window?.isKeyWindow == true, let pointer = pointerLocation() else { return }
+        let step = viewport.edgePan(pointer: pointer, margin: Self.edgeMargin, maxStep: Self.edgeStep)
+        guard step != .zero else { return }
+        pan(dx: step.dx, dy: step.dy, pointer: pointer)
+    }
+
+    private func pan(dx: CGFloat, dy: CGFloat, pointer: CGPoint?) {
+        guard viewport.pan(dx: dx, dy: dy) else { return }
+        moveLayer()
+        onViewportChange?()
+        // Der Zeiger steht still, das Bild darunter hat sich bewegt: dem Host die neue Stelle melden.
+        if let pointer, let position = viewport.normalized(pointer) {
+            onInput?(.mouseMove(x: position.x, y: position.y))
+        }
+    }
+
+    /// Zwei-Finger-Zoom auf dem Trackpad schaltet stufenweise.
+    override func magnify(with event: NSEvent) {
+        if event.phase == .began { pinch = 0 }
+        pinch += event.magnification
+        if pinch > 0.25 {
+            pinch = 0
+            onZoomStep?(true)
+        } else if pinch < -0.25 {
+            pinch = 0
+            onZoomStep?(false)
+        }
+    }
+
+    // MARK: - Maus
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+
+    /// Mausposition normiert auf das entfernte Bild, (0,0) oben links.
+    private func normalizedPosition(_ event: NSEvent) -> (x: Double, y: Double)? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let position = viewport.normalized(CGPoint(x: point.x, y: bounds.height - point.y)) else { return nil }
+        return (position.x, position.y)
+    }
+
+    private func sendMove(_ event: NSEvent) {
+        guard let position = normalizedPosition(event) else { return }
+        onInput?(.mouseMove(x: position.x, y: position.y))
+    }
+
+    private func sendButton(_ event: NSEvent, isDown: Bool) {
+        guard let position = normalizedPosition(event) else { return }
+        onInput?(.mouseButton(
+            button: UInt8(clamping: event.buttonNumber), isDown: isDown,
+            clickCount: UInt8(clamping: event.clickCount), x: position.x, y: position.y))
+    }
+
+    override func mouseMoved(with event: NSEvent) { sendMove(event) }
+    override func mouseDragged(with event: NSEvent) { sendMove(event) }
+    override func rightMouseDragged(with event: NSEvent) { sendMove(event) }
+    override func otherMouseDragged(with event: NSEvent) { sendMove(event) }
+    override func mouseDown(with event: NSEvent) { sendButton(event, isDown: true) }
+    override func mouseUp(with event: NSEvent) { sendButton(event, isDown: false) }
+    override func rightMouseDown(with event: NSEvent) { sendButton(event, isDown: true) }
+    override func rightMouseUp(with event: NSEvent) { sendButton(event, isDown: false) }
+    override func otherMouseDown(with event: NSEvent) { sendButton(event, isDown: true) }
+    override func otherMouseUp(with event: NSEvent) { sendButton(event, isDown: false) }
+
+    override func scrollWheel(with event: NSEvent) {
+        // Mit gehaltener Wahltaste verschiebt das Scrollen den Ausschnitt statt den Inhalt am Host.
+        if event.modifierFlags.contains(.option), viewport.isCropped {
+            let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            pan(dx: -event.scrollingDeltaX * factor, dy: -event.scrollingDeltaY * factor, pointer: pointerLocation())
+            return
+        }
+        // Mausräder liefern Zeilen, Trackpads Pixel.
+        let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        let deltaX = Int32(clamping: Int((event.scrollingDeltaX * factor).rounded()))
+        let deltaY = Int32(clamping: Int((event.scrollingDeltaY * factor).rounded()))
+        guard deltaX != 0 || deltaY != 0 else { return }
+        onInput?(.scroll(deltaX: deltaX, deltaY: deltaY))
+    }
+}
+
+@MainActor
+/// Ein Viewer-Fenster samt Verbindung zu einem Host. Pro Verbindung eine Instanz; nach dem Schliessen verworfen.
+public final class ViewerWindowController: NSObject, NSWindowDelegate {
+    /// Wird aufgerufen, nachdem das Fenster geschlossen und die Verbindung beendet wurde.
+    public var onClose: (() -> Void)?
+    /// Keycodes der Modifier-Tasten und das Bit, das sie in den Flags setzen.
+    private static let modifierMasks: [UInt16: NSEvent.ModifierFlags] = [
+        56: .shift, 60: .shift, 59: .control, 62: .control, 58: .option, 61: .option,
+        55: .command, 54: .command, 57: .capsLock, 63: .function,
+    ]
+
+    private let receiver: StreamReceiver
+    private let title: String
+    private var window: NSWindow?
+    private let videoView = VideoView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
+    private var dimensions: CMVideoDimensions?
+    private var waitingForKeyframe = false
+    private var pressedKeys: Set<UInt16> = []
+    private var keyMonitor: Any?
+    private var statsTimer: Timer?
+    private var ended = false
+    /// Dem Dekoder übergebene Bilder; ob er sie wirklich darstellt, zeigt nur sein Fehlerzustand.
+    private var enqueuedFrames = 0
+    private var lastRendererError: String?
+    private let zoomPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    /// Die gewählte Darstellung wird je Gegenstelle gemerkt: Ein grosser Monitor braucht Zoom, ein kleiner nicht.
+    private let zoomDefaultsKey: String
+    /// Tasten für die Darstellung, die nicht an den Host gehen: ctrl-alt-cmd mit Pfeil hoch/runter.
+    private static let zoomModifiers: NSEvent.ModifierFlags = [.control, .option, .command]
+    private var shortcutFilter = ViewerShortcutFilter()
+    /// Mitteilung des Host mittig im Fenster, solange kein Bild kommt.
+    private let notice = NSTextField(wrappingLabelWithString: "")
+    private var noticeState = ViewerNotice() { didSet { showNotice(noticeState.text) } }
+
+    /// Ursprünglicher gemeinsamer Schlüssel (Kommandozeile).
+    public convenience init(host: String, port: UInt16, key: Data) {
+        self.init(
+            host: host, port: port,
+            credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key))
+    }
+
+    public init(host: String, port: UInt16, credential: PairingCredential, peerName: String? = nil) {
+        receiver = StreamReceiver(host: host, port: port, credential: credential)
+        title = peerName.map { "RemoteViewer – \($0) (\(host):\(port))" } ?? "RemoteViewer – \(host):\(port)"
+        zoomDefaultsKey = "viewerZoom.\(host):\(port)"
+    }
+
+    /// Öffnet das Fenster und baut die Verbindung auf. Ein zweiter Aufruf holt das Fenster nur nach vorn.
+    public func show() {
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            return
+        }
+        let window = NSWindow(
+            contentRect: videoView.frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false)
+        window.title = title
+        window.contentView = videoView
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        addZoomControl(to: window)
+        videoView.onViewportChange = { [weak self] in self?.syncZoomControl() }
+        videoView.onZoomStep = { [weak self] larger in self?.stepZoom(larger: larger) }
+        addNotice()
+        // Das Fenster gehört diesem Objekt; AppKit soll es beim Schliessen nicht selbst freigeben.
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.makeFirstResponder(videoView)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        self.window = window
+        NSApp.activate()
+
+        receiver.onFormat = { [weak self] dimensions in
+            DispatchQueue.main.async { self?.apply(dimensions) }
+        }
+        receiver.onSample = { [weak self] sampleBuffer in
+            // Der Puffer wird nach der Übergabe vom Empfänger nicht mehr angefasst.
+            nonisolated(unsafe) let sampleBuffer = sampleBuffer
+            DispatchQueue.main.async { self?.show(sampleBuffer) }
+        }
+        receiver.onWaiting = { [weak self] reason in
+            // Kein Ende: Sobald wieder Bilder kommen, überschreibt die Statuszeile den Titel von selbst.
+            DispatchQueue.main.async {
+                self?.window?.title = "RemoteViewer – \(reason)"
+                viewerLog(reason)
+            }
+        }
+        receiver.onHostStatus = { [weak self] status in
+            DispatchQueue.main.async {
+                self?.noticeState.hostStatus(status)
+                self?.window?.title = "RemoteViewer – \(status.viewerMessage)"
+                viewerLog(status.viewerMessage)
+            }
+        }
+        receiver.onEnd = { [weak self] reason in
+            DispatchQueue.main.async {
+                self?.ended = true
+                self?.noticeState.connectionEnded(reason: reason)
+                self?.window?.title = "RemoteViewer – \(reason)"
+                viewerLog(reason)
+            }
+        }
+        let receiver = receiver
+        videoView.onInput = { receiver.send($0) }
+        // Ein lokaler Monitor sieht auch Tasten, die AppKit sonst verschluckt (z. B. keyUp bei gehaltenem Cmd).
+        // Solange das Fenster aktiv ist, gehen alle Tasten an den Host. Systemkürzel wie Cmd-Tab
+        // fängt macOS vorher ab; die erreichen den Host nicht.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
+            let type = event.type
+            let keyCode = event.keyCode
+            let flags = event.modifierFlags
+            let handled = MainActor.assumeIsolated {
+                self?.forwardKey(type: type, keyCode: keyCode, flags: flags) ?? false
+            }
+            return handled ? nil : event
+        }
+        // Einmal pro Sekunde: Messwerte in den Fenstertitel und Zustand des Dekoders ins Terminal.
+        statsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportStatus() }
+        }
+        viewerLog("Verbinde mit \(title) …")
+        receiver.start()
+    }
+
+    private func reportStatus() {
+        guard !ended else { return }
+        let stats = receiver.takeStats()
+        let renderer = videoView.displayLayer.sampleBufferRenderer
+        let line = "\(stats.frames) Bilder/s empfangen, \(enqueuedFrames) an Dekoder übergeben, \(stats.bytes * 8 / 1000) kbit/s"
+        enqueuedFrames = 0
+        // Solange nichts ankommt, bleibt eine Wartemeldung im Titel stehen.
+        if stats.frames > 0 || dimensions != nil {
+            window?.title = "\(title) – \(line)"
+        }
+        var status = line
+        if dimensions == nil { status += " | noch kein Videoformat empfangen" }
+        if renderer.status == .failed {
+            status += " | Dekoder fehlgeschlagen: \(renderer.error.map { String(describing: $0) } ?? "unbekannt")"
+        }
+        if waitingForKeyframe { status += " | warte auf Keyframe" }
+        viewerLog(status)
+    }
+
+    // MARK: - Mitteilung des Host
+
+    private func addNotice() {
+        notice.font = .systemFont(ofSize: 17, weight: .medium)
+        notice.textColor = .white
+        notice.alignment = .center
+        notice.isHidden = true
+        notice.translatesAutoresizingMaskIntoConstraints = false
+        videoView.addSubview(notice)
+        NSLayoutConstraint.activate([
+            notice.centerXAnchor.constraint(equalTo: videoView.centerXAnchor),
+            notice.centerYAnchor.constraint(equalTo: videoView.centerYAnchor),
+            notice.widthAnchor.constraint(lessThanOrEqualTo: videoView.widthAnchor, multiplier: 0.8),
+        ])
+    }
+
+    private func showNotice(_ text: String?) {
+        notice.stringValue = text ?? ""
+        notice.isHidden = text == nil
+    }
+
+    // MARK: - Darstellung
+
+    private func addZoomControl(to window: NSWindow) {
+        zoomPopup.addItem(withTitle: "Einpassen")
+        for step in Viewport.zoomSteps {
+            zoomPopup.addItem(withTitle: "\(Int((step * 100).rounded())) %")
+        }
+        zoomPopup.controlSize = .small
+        zoomPopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        zoomPopup.toolTip = "Darstellung des entfernten Bildschirms. Zoom: Ausschnitt wandert mit dem Mauszeiger am Rand. "
+            + "Auch per ctrl-alt-cmd-Pfeil hoch/runter oder Zwei-Finger-Zoom; Wahltaste + Scrollen verschiebt."
+        // Der Fokus bleibt beim Bild, sonst gingen Tasten nicht mehr an den Host.
+        zoomPopup.refusesFirstResponder = true
+        zoomPopup.target = self
+        zoomPopup.action = #selector(zoomSelected(_:))
+        zoomPopup.sizeToFit()
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = zoomPopup
+        accessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(accessory)
+    }
+
+    @objc private func zoomSelected(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        setZoom(index <= 0 ? nil : Viewport.zoomSteps[index - 1])
+        window?.makeFirstResponder(videoView)
+    }
+
+    private func setZoom(_ zoom: Double?) {
+        videoView.setZoom(zoom)
+        zoomChanged()
+    }
+
+    private func stepZoom(larger: Bool) {
+        videoView.stepZoom(larger: larger)
+        zoomChanged()
+    }
+
+    private func zoomChanged() {
+        // 0 steht für «einpassen».
+        UserDefaults.standard.set(videoView.viewport.zoom ?? 0, forKey: zoomDefaultsKey)
+        sizeWindowForZoom(initial: false)
+    }
+
+    private func syncZoomControl() {
+        let index = videoView.viewport.zoom.flatMap { zoom in
+            Viewport.zoomSteps.firstIndex { abs($0 - zoom) < 0.001 }.map { $0 + 1 }
+        } ?? 0
+        if zoomPopup.indexOfSelectedItem != index {
+            zoomPopup.selectItem(at: index)
+        }
+    }
+
+    /// Passt Fenstergrösse und Seitenverhältnis an die Darstellung an.
+    private func sizeWindowForZoom(initial: Bool) {
+        guard let window, let dimensions else { return }
+        let pixels = NSSize(width: Int(dimensions.width), height: Int(dimensions.height))
+        let zoom = videoView.viewport.zoom
+        if zoom == nil {
+            window.contentAspectRatio = pixels
+        } else {
+            // Frei veränderbar: Das Fenster zeigt einen Ausschnitt.
+            window.contentResizeIncrements = NSSize(width: 1, height: 1)
+        }
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? pixels
+        let limit = NSSize(width: visible.width * 0.92, height: visible.height * 0.9)
+        var size: NSSize
+        if let zoom {
+            // So gross wie das vergrösserte Bild, höchstens so gross wie der Bildschirm.
+            size = NSSize(width: min(pixels.width * zoom, limit.width), height: min(pixels.height * zoom, limit.height))
+        } else if initial {
+            // Start in halber Pixelgrösse, aber nie grösser als der sichtbare Bildschirm.
+            size = NSSize(width: pixels.width / 2, height: pixels.height / 2)
+            let fit = min(1, limit.width / size.width, limit.height / size.height)
+            size = NSSize(width: size.width * fit, height: size.height * fit)
+        } else {
+            // Zurück zum Einpassen: Breite behalten, Höhe nach Seitenverhältnis.
+            let width = window.contentLayoutRect.width
+            size = NSSize(width: width, height: width * pixels.height / pixels.width)
+        }
+        window.setContentSize(size)
+        if initial || zoom != nil {
+            window.center()
+        }
+    }
+
+    private func forwardKey(type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        guard window?.isKeyWindow == true else { return false }
+        // Darstellung umschalten: bleibt beim Viewer, geht nicht an den Host.
+        if type != .flagsChanged {
+            switch shortcutFilter.decide(
+                isDown: type == .keyDown, keyCode: keyCode,
+                shortcutModifiersHeld: flags.isSuperset(of: Self.zoomModifiers), heldAtHost: pressedKeys) {
+            case .forward: break
+            case .zoom(let larger):
+                stepZoom(larger: larger)
+                return true
+            case .swallow:
+                return true
+            }
+        }
+        let isDown: Bool
+        switch type {
+        case .keyDown: isDown = true
+        case .keyUp: isDown = false
+        case .flagsChanged:
+            guard let mask = Self.modifierMasks[keyCode] else { return false }
+            // Bit gelöscht → sicher losgelassen. Bit gesetzt → gedrückt, ausser die Taste war es schon
+            // (dann wurde sie losgelassen, während ihr Gegenstück links/rechts noch gehalten ist).
+            isDown = flags.contains(mask) && !pressedKeys.contains(keyCode)
+        default: return false
+        }
+        if isDown { pressedKeys.insert(keyCode) } else { pressedKeys.remove(keyCode) }
+        let deviceIndependent = flags.intersection(.deviceIndependentFlagsMask)
+        receiver.send(.key(keyCode: keyCode, isDown: isDown, modifierFlags: UInt64(deviceIndependent.rawValue)))
+        return true
+    }
+
+    /// Verliert das Fenster den Fokus, kommen die keyUp-Ereignisse nicht mehr hier an: alles loslassen.
+    public func windowDidResignKey(_ notification: Notification) {
+        for keyCode in pressedKeys {
+            receiver.send(.key(keyCode: keyCode, isDown: false, modifierFlags: 0))
+        }
+        pressedKeys = []
+        shortcutFilter.reset()
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
+        keyMonitor = nil
+        statsTimer?.invalidate()
+        statsTimer = nil
+        ended = true
+        videoView.onInput = nil
+        // Trennen lässt den Host alles loslassen, was noch gedrückt war.
+        receiver.cancel()
+        videoView.displayLayer.sampleBufferRenderer.flush()
+        onClose?()
+    }
+
+    private func apply(_ newDimensions: CMVideoDimensions) {
+        guard dimensions?.width != newDimensions.width || dimensions?.height != newDimensions.height,
+              let window
+        else { return }
+        dimensions = newDimensions
+        viewerLog("Videoformat empfangen: \(newDimensions.width)×\(newDimensions.height) px")
+        noticeState.pictureStarted()
+        videoView.setVideoSize(CGSize(width: Int(newDimensions.width), height: Int(newDimensions.height)))
+        // Zuletzt für diese Gegenstelle gewählte Darstellung; ohne Angabe: einpassen.
+        let stored = UserDefaults.standard.double(forKey: zoomDefaultsKey)
+        videoView.setZoom(Viewport.zoomSteps.first { abs($0 - stored) < 0.001 })
+        _ = window
+        sizeWindowForZoom(initial: true)
+    }
+
+    private func show(_ sampleBuffer: CMSampleBuffer) {
+        let renderer = videoView.displayLayer.sampleBufferRenderer
+        let isKeyframe = !Self.isNotSync(sampleBuffer)
+        if renderer.status == .failed {
+            let description = renderer.error.map { String(describing: $0) } ?? "unbekannt"
+            if description != lastRendererError {
+                lastRendererError = description
+                viewerLog("Dekoder meldet Fehler: \(description)")
+            }
+            // Ohne Rückkanal lässt sich noch kein Keyframe anfordern: leeren und auf den nächsten warten.
+            renderer.flush()
+            waitingForKeyframe = true
+        }
+        if waitingForKeyframe {
+            guard isKeyframe else { return }
+            waitingForKeyframe = false
+        }
+        renderer.enqueue(sampleBuffer)
+        enqueuedFrames += 1
+    }
+
+    private static func isNotSync(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+            as? [[CFString: Any]]
+        return attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false
+    }
+}
+
+func viewerLog(_ message: String) {
+    FileHandle.standardError.write(Data("[viewer] \(message)\n".utf8))
+}

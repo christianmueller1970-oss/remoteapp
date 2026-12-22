@@ -1,0 +1,222 @@
+import CoreMedia
+import Foundation
+import Network
+import RemoteCore
+
+/// Empfängt den Strom des Hosts und baut daraus dekodierbare `CMSampleBuffer`.
+/// Zustand wird nur auf `queue` angefasst; die Callbacks laufen ebenfalls dort.
+public final class StreamReceiver: @unchecked Sendable {
+    public struct Stats: Sendable {
+        public var frames = 0
+        public var keyframes = 0
+        public var bytes = 0
+    }
+
+    private let queue = DispatchQueue(label: "net.funkwelt.remoteapp.viewer")
+    private let connection: NWConnection
+    private var decoder = FrameDecoder()
+    private var format: CMVideoFormatDescription?
+    private var stats = Stats()
+
+    public var onFormat: (@Sendable (CMVideoDimensions) -> Void)?
+    public var onSample: (@Sendable (CMSampleBuffer) -> Void)?
+    /// Endgültiges Ende der Verbindung.
+    public var onEnd: (@Sendable (String) -> Void)?
+    /// Vorübergehender Wartezustand (z. B. Netz weg); die Verbindung kann von selbst wieder zustande kommen.
+    public var onWaiting: (@Sendable (String) -> Void)?
+    /// Der Host teilt mit, warum (noch) kein Bild kommt.
+    public var onHostStatus: (@Sendable (HostStatus) -> Void)?
+    /// Letzte Absage des Host; erklärt das folgende Ende der Verbindung.
+    private var dismissal: HostStatus?
+
+    private let credential: PairingCredential
+    /// Wahr, sobald der Host das erste Bildformat geschickt hat – ab dann sind Eingaben zugelassen.
+    private var streamStarted = false
+
+    /// Ursprünglicher gemeinsamer Schlüssel (Kommandozeile).
+    public convenience init(host: String, port: UInt16, key: Data) {
+        self.init(
+            host: host, port: port,
+            credential: PairingCredential(identity: PairingTransport.legacyIdentity, key: key))
+    }
+
+    public init(host: String, port: UInt16, credential: PairingCredential) {
+        self.credential = credential
+        connection = NWConnection(
+            host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 7444,
+            using: PairingTransport.parameters(credentials: [credential]))
+    }
+
+    public func start() {
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .ready: self?.sendPeerProof()
+            case .waiting(let error): self?.onWaiting?("Host nicht erreichbar, warte: \(error)")
+            case .failed(let error):
+                self?.onEnd?(
+                    "Verbindung abgebrochen (falscher Pairing-Schlüssel, oder diese Gegenstelle darf den Mac nicht steuern): \(error)")
+            default: break
+            }
+        }
+        connection.start(queue: queue)
+        receive()
+    }
+
+    /// Beendet die Verbindung; danach kommen keine Callbacks mehr, die etwas bewirken sollen.
+    public func cancel() {
+        queue.async {
+            self.onFormat = nil
+            self.onSample = nil
+            self.onEnd = nil
+            self.onWaiting = nil
+            self.onHostStatus = nil
+            self.connection.cancel()
+        }
+    }
+
+    /// Sagt einem Host, der das versteht, welche Gegenstelle hier verbindet – als erster Rahmen überhaupt.
+    /// Ältere Hosts handeln das im Handshake nicht aus und bekommen den Rahmen nicht (er würde sie trennen).
+    private func sendPeerProof() {
+        guard PairingTransport.supportsPeerProof(connection),
+              let secret = PairingTransport.sessionSecret(of: connection)
+        else { return }
+        let proof = PeerProof(credential: credential, sessionSecret: secret)
+        let data = Frame(type: .peerProof, payload: proof.encoded()).encoded()
+        connection.send(content: data, completion: .contentProcessed { _ in })
+    }
+
+    /// Eingaben gehen erst hinaus, wenn der Host Bild schickt. Vorher würden sie den Nachweis überholen
+    /// (der Host erwartet ihn als ersten Rahmen) oder sich während einer Rückfrage am Host aufstauen und
+    /// nach der Bestätigung auf einen Schlag ausgeführt.
+    public func send(_ event: InputEvent) {
+        queue.async {
+            guard self.streamStarted else { return }
+            let data = Frame(type: .input, payload: event.encoded()).encoded()
+            self.connection.send(content: data, completion: .contentProcessed { _ in })
+        }
+    }
+
+    /// Liefert die Zähler seit dem letzten Aufruf und setzt sie zurück.
+    public func takeStats() -> Stats {
+        queue.sync {
+            defer { stats = Stats() }
+            return stats
+        }
+    }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data {
+                self.stats.bytes += data.count
+                self.decoder.append(data)
+                do {
+                    while let frame = try self.decoder.next() {
+                        try self.handle(frame)
+                    }
+                } catch {
+                    self.connection.cancel()
+                    self.onEnd?("Ungültiger Datenstrom: \(error)")
+                    return
+                }
+            }
+            if let dismissal = self.dismissal, error != nil || isComplete {
+                self.onEnd?(dismissal.viewerMessage)
+            } else if let error {
+                self.onEnd?("Verbindung abgebrochen: \(error)")
+            } else if isComplete {
+                self.onEnd?("Host hat die Verbindung beendet")
+            } else {
+                self.receive()
+            }
+        }
+    }
+
+    private func handle(_ frame: Frame) throws {
+        switch frame.type {
+        case .videoConfig:
+            let config = try VideoConfig(decoding: frame.payload)
+            let newFormat = try Self.makeFormat(parameterSets: config.parameterSets)
+            format = newFormat
+            streamStarted = true
+            onFormat?(CMVideoFormatDescriptionGetDimensions(newFormat))
+        case .videoFrame:
+            let payload = try VideoFramePayload(decoding: frame.payload)
+            stats.frames += 1
+            if payload.isKeyframe { stats.keyframes += 1 }
+            guard let format, let onSample else { return }
+            onSample(try Self.makeSampleBuffer(payload, format: format))
+        case .hostStatus:
+            // Unbekannte Zustände neuerer Fassungen übergehen.
+            guard let status = HostStatus(decoding: frame.payload) else { return }
+            if status.isFinal { dismissal = status }
+            onHostStatus?(status)
+        case .input, .peerProof:
+            break  // Laufen nur Viewer → Host.
+        }
+    }
+
+    private static func makeFormat(parameterSets: [Data]) throws -> CMVideoFormatDescription {
+        guard !parameterSets.isEmpty else { throw ReceiverError.formatRejected(0) }
+        let pointers = parameterSets.map { set -> UnsafePointer<UInt8> in
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: max(set.count, 1))
+            set.copyBytes(to: buffer, count: set.count)
+            return UnsafePointer(buffer)
+        }
+        defer { pointers.forEach { $0.deallocate() } }
+        var format: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+            allocator: kCFAllocatorDefault, parameterSetCount: parameterSets.count,
+            parameterSetPointers: pointers, parameterSetSizes: parameterSets.map(\.count),
+            nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &format)
+        guard status == noErr, let format else { throw ReceiverError.formatRejected(status) }
+        return format
+    }
+
+    private static func makeSampleBuffer(_ payload: VideoFramePayload, format: CMVideoFormatDescription) throws -> CMSampleBuffer {
+        let length = payload.data.count
+        var blockBuffer: CMBlockBuffer?
+        var status = CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: length,
+            blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
+            dataLength: length, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &blockBuffer)
+        guard status == noErr, let blockBuffer else { throw ReceiverError.sampleRejected(status) }
+        status = payload.data.withUnsafeBytes { bytes in
+            CMBlockBufferReplaceDataBytes(
+                with: bytes.baseAddress!, blockBuffer: blockBuffer, offsetIntoDestination: 0, dataLength: length)
+        }
+        guard status == noErr else { throw ReceiverError.sampleRejected(status) }
+
+        var timing = CMSampleTimingInfo(
+            duration: .invalid,
+            presentationTimeStamp: CMTime(value: payload.ptsNanoseconds, timescale: 1_000_000_000),
+            decodeTimeStamp: .invalid)
+        var sampleSize = length
+        var sampleBuffer: CMSampleBuffer?
+        status = CMSampleBufferCreateReady(
+            allocator: kCFAllocatorDefault, dataBuffer: blockBuffer, formatDescription: format,
+            sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+            sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sampleBuffer)
+        guard status == noErr, let sampleBuffer else { throw ReceiverError.sampleRejected(status) }
+
+        // Kein Abspieltakt: jedes Bild sofort zeigen, P-Frames als abhängig markieren.
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0 {
+            let dictionary = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            func set(_ key: CFString, _ value: CFBoolean) {
+                CFDictionarySetValue(
+                    dictionary, Unmanaged.passUnretained(key).toOpaque(), Unmanaged.passUnretained(value).toOpaque())
+            }
+            set(kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue)
+            if !payload.isKeyframe {
+                set(kCMSampleAttachmentKey_NotSync, kCFBooleanTrue)
+            }
+        }
+        return sampleBuffer
+    }
+}
+
+enum ReceiverError: Error {
+    case formatRejected(OSStatus)
+    case sampleRejected(OSStatus)
+}

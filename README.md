@@ -1,0 +1,87 @@
+# RemoteApp
+
+Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): Bildschirm sehen, Maus und Tastatur bedienen. Eine einzige Menüleisten-App kann beide Rollen – als **Host** den eigenen Bildschirm freigeben und als **Viewer** einen anderen Mac steuern.
+
+> **Persönliches Projekt, ohne Gewähr und ohne Support.** Die App ist für den eigenen Gebrauch entstanden und wird so veröffentlicht, wie sie ist. Sie gibt Bildschirm und Eingabe eines Mac frei – lies den Abschnitt «Sicherheit», bevor du sie einsetzt.
+
+## Was sie kann
+
+- Bild in HEVC mit bis zu 30 Bildern pro Sekunde (ScreenCaptureKit, VideoToolbox), Maus und Tastatur in Gegenrichtung
+- Zoom im Viewer mit mitlaufendem Ausschnitt, je Gegenstelle gemerkt
+- Mehrere Gegenstellen, jede mit eigenem Schlüssel und eigenen Rechten
+- Wahlweise Rückfrage am Host, bevor eine Gegenstelle steuern darf
+- Start bei der Anmeldung, automatische Updates (Sparkle)
+- Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
+
+## Was sie nicht kann
+
+- Keine Verbindung ohne Tailscale, kein Relay-Server, nichts über das offene Internet
+- Nur ein Viewer gleichzeitig pro Host
+- Kein Zugriff auf den Anmelde- oder Sperrbildschirm
+- Keine Dateiübertragung, kein Ton, keine gemeinsame Zwischenablage
+- Nur macOS, keine anderen Systeme
+
+## Voraussetzungen
+
+- macOS 26 oder neuer auf beiden Macs
+- Tailscale auf beiden Macs, im selben Tailnet angemeldet und verbunden
+- Am Host die Rechte «Bildschirmaufnahme» und «Bedienungshilfen» (die App bietet beide im Menü an)
+
+## Bauen
+
+Zum Bauen braucht es Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+swift test                      # Tests der Kernlogik
+xcodegen generate               # erzeugt RemoteApp.xcodeproj
+xcodebuild -project RemoteApp.xcodeproj -scheme RemoteApp -configuration Release build
+```
+
+Ohne weitere Einstellung wird nur ad hoc signiert. Das reicht zum Ausprobieren, aber macOS vergisst die erteilten Rechte dann bei jedem Neubau. Für eine stabile Signatur `App/Signing.local.xcconfig.example` nach `App/Signing.local.xcconfig` kopieren und die eigene Team-ID eintragen; die Datei ist von Git ausgeschlossen.
+
+**Wichtig für eigene Builds:** In `project.yml` stehen `UPDATE_FEED_URL` und `UPDATE_PUBLIC_KEY` des Originalprojekts. Wer die App selbst baut und verteilt, sollte beide auf einen eigenen Appcast und einen eigenen Sparkle-Schlüssel umstellen – sonst sucht die App Updates beim Original. `scripts/release.sh` und `scripts/promote.sh` zeigen den hier verwendeten Ablauf.
+
+## Einrichten
+
+1. Auf beiden Macs RemoteApp starten. Sie erscheint nur in der Menüleiste.
+2. Auf dem einen Mac «Pairing …» öffnen, einen Namen für die Gegenstelle eingeben und «Neuen Schlüssel erzeugen» wählen, dann «Schlüssel kopieren».
+3. Auf dem anderen Mac unter «Pairing …» einen Namen eingeben, den Schlüssel einfügen und «Übernehmen» wählen.
+4. Auf dem Mac, der gesteuert werden soll: bei der Gegenstelle «Darf diesen Mac steuern» einschalten, bei Bedarf auch «Verbindung muss an diesem Mac bestätigt werden». Dann «Host aktiv» im Menü einschalten und die beiden Rechte erteilen.
+5. Auf dem steuernden Mac «Verbinden mit …» wählen und die Tailscale-Adresse oder den Tailscale-Gerätenamen des Hosts eingeben, zum Beispiel `100.64.0.2` oder `mac-studio`.
+
+Der Host lauscht ausschliesslich auf der Tailscale-Adresse des Mac, Standard-Port ist 7444.
+
+## Kommandozeile
+
+Neben der App gibt es zwei Kommandozeilen-Programme für Tests und Messungen. Sie verwenden einen einzelnen Schlüssel aus dem Schlüsselbund.
+
+```sh
+swift run RemoteHost pair new                 # Schlüssel erzeugen
+swift run RemoteHost pair show                # Schlüssel anzeigen, am anderen Mac: RemoteViewer pair import
+swift run RemoteHost 7444 --listen tailscale  # oder loopback (Standard) oder eine IPv4-Adresse
+swift run RemoteViewer 100.64.0.2 7444
+swift run RemoteViewer 100.64.0.2 7444 --stats 10   # ohne Fenster, nur Messwerte
+```
+
+## Sicherheit
+
+- Die Verbindung läuft über TCP mit TLS 1.2 und einem vorab geteilten Schlüssel (TLS-PSK, `TLS_PSK_WITH_AES_128_GCM_SHA256`). Ohne denselben Schlüssel scheitert schon der Handshake.
+- Diese Suite bietet keine Forward Secrecy. Dafür sorgt die Schicht darunter: Tailscale (WireGuard). Die App ist deshalb bewusst auf Tailscale beschränkt.
+- Die Schlüssel liegen nur im macOS-Schlüsselbund.
+- Die App läuft ohne Sandbox, weil systemweite Bildschirmaufnahme und Eingabe-Injektion sich nicht damit vertragen.
+- Der Code hat keine unabhängige Sicherheitsprüfung durchlaufen.
+
+## Aufbau
+
+| Teil | Inhalt |
+|---|---|
+| `Sources/RemoteCore` | Protokoll, Pairing, Adressen, Ausschnitt-Logik – ohne Oberfläche, mit Tests |
+| `Sources/RemoteHostKit` | Aufnahme, Kodierung, Versand, Eingabe-Injektion |
+| `Sources/RemoteViewerKit` | Empfang, Fenster, Eingabe-Erfassung |
+| `Sources/RemoteHost`, `Sources/RemoteViewer` | Kommandozeilen-Programme |
+| `App` | Menüleisten-App mit Pairing, Verbinden-Fenster und Updates |
+| `scripts` | Release-Ablauf |
+
+## Lizenz
+
+[MIT](LICENSE). Die App verwendet [Sparkle](https://github.com/sparkle-project/Sparkle) für Updates (ebenfalls MIT).

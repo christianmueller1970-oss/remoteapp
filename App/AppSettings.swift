@@ -1,0 +1,54 @@
+import Foundation
+import RemoteCore
+
+/// Was die App zwischen zwei Starts behält. Nie der Pairing-Schlüssel – der liegt nur im Schlüsselbund.
+@MainActor
+struct AppSettings {
+    private let defaults = UserDefaults.standard
+    private let hostEnabledKey = "hostEnabled"
+    private let recentPeersKey = "recentPeers"
+    private let loadsPreReleasesKey = "loadsPreReleases"
+    private let peerDirectoryKey = "peerDirectory"
+    private let peerForAddressKey = "peerForAddress"
+
+    /// Beim allerersten Start aus: Der Mac wird erst fernsteuerbar, wenn es bewusst eingeschaltet wurde.
+    var hostEnabled: Bool {
+        get { defaults.bool(forKey: hostEnabledKey) }
+        nonmutating set { defaults.set(newValue, forKey: hostEnabledKey) }
+    }
+
+    /// Auch Vorabversionen laden. Standard aus: Nur ein Mac, auf dem das bewusst eingeschaltet wurde,
+    /// bekommt Fassungen, die noch nicht für alle freigegeben sind.
+    var loadsPreReleases: Bool {
+        get { defaults.bool(forKey: loadsPreReleasesKey) }
+        nonmutating set { defaults.set(newValue, forKey: loadsPreReleasesKey) }
+    }
+
+    /// Namen und Rechte der Gegenstellen (ohne Schlüssel). `nil`, solange nie etwas gespeichert wurde.
+    var peerDirectory: PeerDirectory? {
+        get {
+            defaults.data(forKey: peerDirectoryKey).flatMap { try? JSONDecoder().decode(PeerDirectory.self, from: $0) }
+        }
+        nonmutating set {
+            defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: peerDirectoryKey)
+        }
+    }
+
+    /// Mit welcher Gegenstelle (Schlüssel-Kennung) zuletzt zu einer Adresse verbunden wurde.
+    var peerForAddress: [String: String] {
+        get { defaults.dictionary(forKey: peerForAddressKey) as? [String: String] ?? [:] }
+        nonmutating set { defaults.set(newValue, forKey: peerForAddressKey) }
+    }
+
+    var recentPeers: RecentPeers {
+        get {
+            guard let data = defaults.data(forKey: recentPeersKey),
+                  let decoded = try? JSONDecoder().decode(RecentPeers.self, from: data)
+            else { return RecentPeers() }
+            return decoded
+        }
+        nonmutating set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: recentPeersKey)
+        }
+    }
+}

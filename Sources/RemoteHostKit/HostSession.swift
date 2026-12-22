@@ -1,0 +1,514 @@
+import CoreMedia
+import Foundation
+import Network
+import RemoteCore
+import ScreenCaptureKit
+import VideoToolbox
+
+/// Nimmt genau einen Viewer an, nimmt den Hauptbildschirm auf und schickt ihn als HEVC-Strom.
+/// Sämtlicher veränderlicher Zustand wird nur auf `queue` angefasst.
+public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    /// Meldungen des Hosts; vor `start()` setzen. Wird auf einer internen Queue aufgerufen.
+    public var onEvent: (@Sendable (HostEvent) -> Void)?
+    /// Liegt mehr als das unversendet im Socket-Puffer, werden Bilder vor dem Kodieren verworfen.
+    private static let maxPendingBytes = 2 * 1024 * 1024
+    private static let frameRate: Int32 = 30
+    private static let bitRate = 10_000_000
+
+    private let queue = DispatchQueue(label: "net.funkwelt.remoteapp.host")
+    private let listener: NWListener
+    private var connection: NWConnection?
+    /// Viewer mit gültigem Schlüssel, der noch auf Nachweis oder Bestätigung wartet. Bekommt weder Bild noch Eingabe.
+    private var candidate: NWConnection?
+    private var stream: SCStream?
+    private var encoder: VTCompressionSession?
+    /// Rückstau-Steuerung; hält bei vollem Socket das neueste Bild zurück statt es zu verlieren.
+    private var gate = BackpressureGate<PendingImage>(limit: HostSession.maxPendingBytes)
+    private var needsKeyframe = true
+    /// `connection` ist immer der bestätigte Viewer; Verbindungen im Handshake warten hier.
+    private var slot = ViewerSlot<ObjectIdentifier>(maxPending: 4)
+    private var pendingConnections: [ObjectIdentifier: NWConnection] = [:]
+    private var incoming = FrameDecoder()
+    private let injector = InputInjector()
+
+    private let listenHost: String
+    private let peers: [HostPeer]
+
+    /// Ursprünglicher gemeinsamer Schlüssel ohne Rückfrage (Kommandozeile).
+    public convenience init(listenHost: String, port: UInt16, key: Data) throws {
+        let credential = PairingCredential(identity: PairingTransport.legacyIdentity, key: key)
+        try self.init(
+            listenHost: listenHost, port: port,
+            peers: [HostPeer(credential: credential, name: PeerDirectory.legacyName, requiresConfirmation: false)])
+    }
+
+    /// `listenHost` ist eine konkrete IPv4-Adresse (Loopback oder Tailscale), nie «alle Schnittstellen».
+    /// `peers`: genau die Gegenstellen, die diesen Mac steuern dürfen – andere Schlüssel scheitern im Handshake.
+    public init(listenHost: String, port: UInt16, peers: [HostPeer]) throws {
+        guard let nwPort = NWEndpoint.Port(rawValue: port), let address = IPv4Address(listenHost) else {
+            throw HostError.invalidEndpoint
+        }
+        guard !peers.isEmpty else { throw HostError.noPeers }
+        self.listenHost = listenHost
+        self.peers = peers
+        let parameters = PairingTransport.parameters(credentials: peers.map(\.credential))
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(address), port: nwPort)
+        parameters.allowLocalEndpointReuse = true
+        listener = try NWListener(using: parameters)
+        super.init()
+    }
+
+    public func start() {
+        injector.onBlocked = { [weak self] in self?.emit(.inputBlocked) }
+        listener.stateUpdateHandler = { [weak self, listenHost] state in
+            switch state {
+            case .ready: self?.emit(.listening(address: listenHost))
+            case .failed(let error): self?.emit(.listenerFailed("\(error)"))
+            default: break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
+        }
+        listener.start(queue: queue)
+    }
+
+    /// Beendet Lauschen, Verbindungen und Aufnahme. Danach ist diese Instanz verbraucht.
+    public func stop() {
+        queue.async {
+            self.listener.cancel()
+            for pending in self.pendingConnections.values {
+                pending.cancel()
+            }
+            self.candidate?.cancel()
+            self.connection?.cancel()
+            self.emit(.stopped)
+        }
+    }
+
+    private func emit(_ event: HostEvent) {
+        onEvent?(event)
+    }
+
+    private func log(_ message: String) {
+        emit(.note(message))
+    }
+
+    // MARK: - Verbindung
+
+    private func accept(_ newConnection: NWConnection) {
+        let id = ObjectIdentifier(newConnection)
+        guard slot.admit(id) else {
+            self.log("Zu viele unbestätigte Verbindungen, abgewiesen: \(newConnection.endpoint)")
+            newConnection.cancel()
+            return
+        }
+        pendingConnections[id] = newConnection
+        newConnection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                // Erst jetzt ist der TLS-Handshake durch, die Gegenstelle kennt also den Pairing-Schlüssel.
+                guard self.connection !== newConnection, self.candidate !== newConnection else { return }
+                self.pendingConnections[id] = nil
+                guard self.slot.authenticate(id) else {
+                    self.log("Zweiter Viewer abgewiesen: \(newConnection.endpoint)")
+                    self.dismiss(newConnection, with: .busy)
+                    return
+                }
+                self.candidate = newConnection
+                self.incoming = FrameDecoder()
+                if PairingTransport.supportsPeerProof(newConnection) {
+                    self.awaitProof(from: newConnection)
+                } else {
+                    // Ältere Gegenseite ohne Nachweis.
+                    self.admit(newConnection, provenIdentity: nil)
+                }
+            case .failed(let error):
+                if self.slot.isPending(id) {
+                    self.log("Verbindung ohne gültigen Pairing-Schlüssel abgewiesen: \(newConnection.endpoint) (\(error))")
+                }
+                self.connectionEnded(newConnection)
+            case .cancelled:
+                self.connectionEnded(newConnection)
+            default: break
+            }
+        }
+        newConnection.start(queue: queue)
+        // Wer den Handshake nicht zügig schafft, wird wieder getrennt.
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.slot.isPending(id), self.pendingConnections[id] === newConnection else { return }
+            self.log("Handshake-Zeitlimit: \(newConnection.endpoint)")
+            newConnection.cancel()
+        }
+    }
+
+    // MARK: - Zulassung
+
+    /// Wartet auf den ersten Rahmen des Viewers: den Nachweis, welche Gegenstelle er ist.
+    private func awaitProof(from viewer: NWConnection) {
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.candidate === viewer, !self.awaitingConfirmation else { return }
+            self.log("Kein Gegenstellen-Nachweis erhalten: \(viewer.endpoint)")
+            viewer.cancel()
+        }
+        receiveProof(from: viewer)
+    }
+
+    private func receiveProof(from viewer: NWConnection) {
+        viewer.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self, self.candidate === viewer else { return }
+            if let data {
+                self.incoming.append(data)
+                do {
+                    if let frame = try self.incoming.next() {
+                        guard frame.type == .peerProof,
+                              let proof = try? PeerProof(decoding: frame.payload),
+                              let secret = PairingTransport.sessionSecret(of: viewer),
+                              let peer = self.peers.first(where: { $0.credential.identity == proof.identity }),
+                              proof.isValid(key: peer.credential.key, sessionSecret: secret)
+                        else {
+                            self.log("Ungültiger Gegenstellen-Nachweis, abgewiesen: \(viewer.endpoint)")
+                            viewer.cancel()
+                            return
+                        }
+                        self.admit(viewer, provenIdentity: proof.identity)
+                        return
+                    }
+                } catch {
+                    self.log("Ungültiger Datenstrom vom Viewer: \(error)")
+                    viewer.cancel()
+                    return
+                }
+            }
+            if isComplete || error != nil {
+                viewer.cancel()
+            } else {
+                self.receiveProof(from: viewer)
+            }
+        }
+    }
+
+    private var awaitingConfirmation = false
+
+    private func admit(_ viewer: NWConnection, provenIdentity: String?) {
+        guard candidate === viewer else { return }
+        switch HostAdmission.decide(provenIdentity: provenIdentity, peers: peers) {
+        case .reject:
+            log("Gegenstelle nicht zugelassen: \(viewer.endpoint)")
+            viewer.cancel()
+        case .accept(let name, requiresConfirmation: false):
+            activate(viewer, peerName: name)
+        case .accept(let name, requiresConfirmation: true):
+            awaitingConfirmation = true
+            let request = HostConfirmation(peerName: name, endpoint: "\(viewer.endpoint)") { [weak self] allowed in
+                self?.queue.async {
+                    guard let self, self.candidate === viewer, self.awaitingConfirmation else { return }
+                    self.awaitingConfirmation = false
+                    if allowed {
+                        self.activate(viewer, peerName: name)
+                    } else {
+                        self.log("Verbindung am Mac abgelehnt: \(viewer.endpoint)")
+                        self.dismiss(viewer, with: .declined)
+                    }
+                }
+            }
+            queue.asyncAfter(deadline: .now() + .seconds(HostConfirmation.timeoutSeconds)) { [weak self] in
+                guard let self, self.candidate === viewer, self.awaitingConfirmation else { return }
+                self.awaitingConfirmation = false
+                self.log("Keine Bestätigung innert \(HostConfirmation.timeoutSeconds) s, abgelehnt: \(viewer.endpoint)")
+                self.dismiss(viewer, with: .noAnswer)
+            }
+            sendStatus(.awaitingConfirmation, to: viewer)
+            emit(.confirmationRequested(request))
+        }
+    }
+
+    /// Teilt dem Viewer mit, warum (noch) kein Bild kommt. Ältere Gegenseiten ohne ausgehandelten Nachweis
+    /// kennen den Rahmentyp nicht und bekommen nichts.
+    private func sendStatus(
+        _ status: HostStatus, to viewer: NWConnection, completion: (@Sendable () -> Void)? = nil
+    ) {
+        guard PairingTransport.supportsPeerProof(viewer) else {
+            completion?()
+            return
+        }
+        let data = Frame(type: .hostStatus, payload: status.encoded()).encoded()
+        viewer.send(content: data, completion: .contentProcessed { _ in completion?() })
+    }
+
+    /// Sagt dem Viewer den Grund und trennt danach. Die Absage soll noch ankommen, deshalb erst nach dem Senden.
+    private func dismiss(_ viewer: NWConnection, with status: HostStatus) {
+        sendStatus(status, to: viewer) { viewer.cancel() }
+        // Falls das Senden hängt: trotzdem trennen.
+        queue.asyncAfter(deadline: .now() + 2) { viewer.cancel() }
+    }
+
+    /// Erst hier bekommt der Viewer Bild und darf Eingaben schicken.
+    private func activate(_ viewer: NWConnection, peerName: String?) {
+        guard candidate === viewer else { return }
+        candidate = nil
+        connection = viewer
+        gate.reset()
+        needsKeyframe = true
+        emit(.viewerConnected(endpoint: "\(viewer.endpoint)", peer: peerName))
+        receiveInput(viewer)
+        Task { await self.startCapture(for: viewer) }
+    }
+
+    /// Rückkanal: der Viewer schickt ausschliesslich Eingabe-Rahmen.
+    private func receiveInput(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
+            guard let self, self.connection === connection else { return }
+            if let data {
+                self.incoming.append(data)
+                do {
+                    while let frame = try self.incoming.next() {
+                        guard frame.type == .input else { continue }
+                        // Unbekannte Ereignisarten (neuerer Viewer) überspringen statt trennen.
+                        if let event = try? InputEvent(decoding: frame.payload) {
+                            self.injector.handle(event)
+                        }
+                    }
+                } catch {
+                    self.log("Ungültiger Datenstrom vom Viewer: \(error)")
+                    connection.cancel()
+                    return
+                }
+            }
+            if isComplete || error != nil {
+                connection.cancel()
+            } else {
+                self.receiveInput(connection)
+            }
+        }
+    }
+
+    private func connectionEnded(_ ended: NWConnection) {
+        let id = ObjectIdentifier(ended)
+        pendingConnections[id] = nil
+        let wasViewer = slot.remove(id)
+        if candidate === ended {
+            candidate = nil
+            awaitingConfirmation = false
+        }
+        guard wasViewer, connection === ended else { return }
+        emit(.viewerDisconnected)
+        connection = nil
+        injector.releaseAll()
+        gate.reset()
+        let oldStream = stream
+        stream = nil
+        if let encoder {
+            VTCompressionSessionInvalidate(encoder)
+        }
+        encoder = nil
+        if let oldStream {
+            Task { try? await oldStream.stopCapture() }
+        }
+    }
+
+    // MARK: - Aufnahme
+
+    private func startCapture(for viewer: NWConnection) async {
+        do {
+            let content = try await SCShareableContent.current
+            guard let display = content.displays.first else {
+                throw HostError.noDisplay
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let scale = CGFloat(filter.pointPixelScale)
+            // HEVC braucht gerade Kantenlängen.
+            let width = Int(filter.contentRect.width * scale) & ~1
+            let height = Int(filter.contentRect.height * scale) & ~1
+
+            let configuration = SCStreamConfiguration()
+            configuration.width = width
+            configuration.height = height
+            configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.frameRate)
+            configuration.showsCursor = true
+            configuration.queueDepth = 3
+
+            let (newEncoder, warnings) = try Self.makeEncoder(width: width, height: height)
+            warnings.forEach(log)
+            let newStream = SCStream(filter: filter, configuration: configuration, delegate: self)
+            try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+
+            let displayBounds = CGDisplayBounds(display.displayID)
+            let stillConnected = queue.sync { () -> Bool in
+                // Der Viewer kann inzwischen weg (oder ein neuer da) sein: dann gehört diese Aufnahme niemandem.
+                guard connection === viewer else { return false }
+                injector.displayBounds = displayBounds
+                encoder = newEncoder
+                stream = newStream
+                return true
+            }
+            guard stillConnected else {
+                VTCompressionSessionInvalidate(newEncoder)
+                return
+            }
+            try await newStream.startCapture()
+            emit(.captureStarted(width: width, height: height))
+        } catch {
+            emit(.captureFailed("\(error)"))
+            queue.async { if self.connection === viewer { viewer.cancel() } }
+        }
+    }
+
+    private static func makeEncoder(width: Int, height: Int) throws -> (VTCompressionSession, warnings: [String]) {
+        func create(lowLatency: Bool) -> VTCompressionSession? {
+            let specification = lowLatency
+                ? [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] as CFDictionary
+                : nil
+            var session: VTCompressionSession?
+            let status = VTCompressionSessionCreate(
+                allocator: nil, width: Int32(width), height: Int32(height),
+                codecType: kCMVideoCodecType_HEVC, encoderSpecification: specification,
+                imageBufferAttributes: nil, compressedDataAllocator: nil,
+                outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+            return status == noErr ? session : nil
+        }
+        guard let session = create(lowLatency: true) ?? create(lowLatency: false) else {
+            throw HostError.encoderUnavailable
+        }
+        let properties: [CFString: Any] = [
+            kVTCompressionPropertyKey_RealTime: true,
+            kVTCompressionPropertyKey_AllowFrameReordering: false,
+            kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+            kVTCompressionPropertyKey_AverageBitRate: bitRate,
+            kVTCompressionPropertyKey_ExpectedFrameRate: frameRate,
+            // TCP verliert nichts: Keyframes braucht es nur beim Verbindungsaufbau, nicht periodisch.
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: 3600,
+        ]
+        var warnings: [String] = []
+        for (key, value) in properties {
+            let status = VTSessionSetProperty(session, key: key, value: value as CFTypeRef)
+            if status != noErr {
+                warnings.append("Encoder-Eigenschaft \(key) nicht gesetzt (Status \(status))")
+            }
+        }
+        VTCompressionSessionPrepareToEncodeFrames(session)
+        return (session, warnings)
+    }
+
+    public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // Nachzügler eines bereits ersetzten Streams gehören nicht zur aktuellen Sitzung.
+        guard stream === self.stream, type == .screen, sampleBuffer.isValid else { return }
+        // Ohne Bildänderung liefert ScreenCaptureKit Rahmen mit Status «idle» und ohne Pixeldaten.
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let rawStatus = attachments.first?[.status] as? Int,
+              SCFrameStatus(rawValue: rawStatus) == .complete,
+              let pixelBuffer = sampleBuffer.imageBuffer
+        else { return }
+        // Staut sich der Socket, wird vor dem Kodieren zurückgehalten – so bleibt der Strom dekodierbar.
+        let image = PendingImage(pixelBuffer: pixelBuffer, presentationTime: sampleBuffer.presentationTimeStamp)
+        if let ready = gate.offer(image) {
+            encode(ready)
+        }
+    }
+
+    private func encode(_ image: PendingImage) {
+        guard let encoder, let viewer = connection else { return }
+        let frameProperties = needsKeyframe
+            ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+            : nil
+        needsKeyframe = false
+        let status = VTCompressionSessionEncodeFrame(
+            encoder, imageBuffer: image.pixelBuffer,
+            presentationTimeStamp: image.presentationTime,
+            duration: .invalid, frameProperties: frameProperties, infoFlagsOut: nil
+        ) { [weak self] status, _, encoded in
+            guard status == noErr, let encoded, let self else { return }
+            let frames = Self.frames(from: encoded)
+            // `viewer` bindet das Ergebnis an die Sitzung, für die kodiert wurde.
+            self.queue.async { self.send(frames, to: viewer) }
+        }
+        if status != noErr {
+            self.log("Kodieren fehlgeschlagen (Status \(status))")
+            needsKeyframe = true
+        }
+    }
+
+    public func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        let stopped = ObjectIdentifier(stream)
+        queue.async {
+            // Ein verspäteter Stopp des alten Streams darf die neue Sitzung nicht beenden.
+            guard let current = self.stream, ObjectIdentifier(current) == stopped else { return }
+            self.log("Aufnahme gestoppt: \(error)")
+            self.connection?.cancel()
+        }
+    }
+
+    // MARK: - Versand
+
+    private static func frames(from sampleBuffer: CMSampleBuffer) -> [Frame] {
+        guard let blockBuffer = sampleBuffer.dataBuffer,
+              let format = sampleBuffer.formatDescription
+        else { return [] }
+
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+            as? [[CFString: Any]]
+        let isKeyframe = !(attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
+
+        var frames: [Frame] = []
+        if isKeyframe {
+            var count = 0
+            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+                format, parameterSetIndex: 0, parameterSetPointerOut: nil,
+                parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
+            var sets: [Data] = []
+            for index in 0..<count {
+                var pointer: UnsafePointer<UInt8>?
+                var size = 0
+                let status = CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+                    format, parameterSetIndex: index, parameterSetPointerOut: &pointer,
+                    parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+                guard status == noErr, let pointer else { return [] }
+                sets.append(Data(bytes: pointer, count: size))
+            }
+            frames.append(Frame(type: .videoConfig, payload: VideoConfig(parameterSets: sets).encoded()))
+        }
+
+        let length = CMBlockBufferGetDataLength(blockBuffer)
+        var data = Data(count: length)
+        let status = data.withUnsafeMutableBytes { buffer in
+            CMBlockBufferCopyDataBytes(blockBuffer, atOffset: 0, dataLength: length, destination: buffer.baseAddress!)
+        }
+        guard status == noErr else { return [] }
+        let pts = CMTimeConvertScale(sampleBuffer.presentationTimeStamp, timescale: 1_000_000_000, method: .default)
+        let payload = VideoFramePayload(ptsNanoseconds: pts.value, isKeyframe: isKeyframe, data: data)
+        frames.append(Frame(type: .videoFrame, payload: payload.encoded()))
+        return frames
+    }
+
+    private func send(_ frames: [Frame], to viewer: NWConnection) {
+        // Ergebnisse einer früheren Sitzung würden den Strom des neuen Viewers beschädigen.
+        guard connection === viewer else { return }
+        for frame in frames {
+            let data = frame.encoded()
+            gate.didQueue(bytes: data.count)
+            viewer.send(content: data, completion: .contentProcessed { [weak self] _ in
+                guard let self, self.connection === viewer else { return }
+                if let deferred = self.gate.didSend(bytes: data.count) {
+                    self.encode(deferred)
+                }
+            })
+        }
+    }
+}
+
+/// Ein aufgenommenes, noch nicht kodiertes Bild.
+struct PendingImage {
+    let pixelBuffer: CVPixelBuffer
+    let presentationTime: CMTime
+}
+
+public enum HostError: Error {
+    case invalidEndpoint
+    /// Keine Gegenstelle darf diesen Mac steuern.
+    case noPeers
+    case noDisplay
+    case encoderUnavailable
+}

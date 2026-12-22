@@ -1,0 +1,7 @@
+// Signatur-Einstellungen. Die Team-ID steht nicht im Repo, sondern in der lokalen,
+// von Git ausgeschlossenen Datei Signing.local.xcconfig (Vorlage: Signing.local.xcconfig.example).
+// Ohne diese Datei wird nur ad hoc signiert – zum Übersetzen reicht das, für stabile Rechte nicht.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

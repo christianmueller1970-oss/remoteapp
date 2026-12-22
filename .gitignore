@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.DS_Store
+*.xcodeproj
+xcuserdata/
+DerivedData/
+.env
+reviews/
+RemoteApp.xcodeproj/
+App/Signing.local.xcconfig
+build/
+build-release/

@@ -1,0 +1,4 @@
+// Nach Signing.local.xcconfig kopieren und die eigene Team-ID eintragen
+// (steht in Klammern hinter dem Zertifikatsnamen: security find-identity -v -p codesigning).
+CODE_SIGN_IDENTITY = Developer ID Application
+DEVELOPMENT_TEAM = XXXXXXXXXX
