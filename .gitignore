@@ -10,3 +10,6 @@ RemoteApp.xcodeproj/
 App/Signing.local.xcconfig
 build/
 build-release/
+
+# Private Sperrliste für scripts/publish-source.sh
+.publish-denylist

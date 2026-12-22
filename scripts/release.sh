@@ -1,21 +1,34 @@
 #!/bin/zsh
 # Baut eine signierte Fassung von RemoteApp und bereitet sie als Vorabversion vor.
 #
-#   scripts/release.sh             bauen, prüfen, ZIP signieren – veröffentlicht nichts
-#   scripts/release.sh --publish   zusätzlich als Vorabversion ins öffentliche Release-Repo stellen
+#   scripts/release.sh             bauen, prüfen, ZIP signieren – veröffentlicht nichts, braucht kein Netz
+#   scripts/release.sh --notarize  zusätzlich bei Apple notarisieren und das Ticket anheften – veröffentlicht nichts
+#   scripts/release.sh --publish   notarisieren und als Vorabversion ins öffentliche Release-Repo stellen
+#
+# Veröffentlicht wird nur notarisiert: Scheitert die Notarisierung, bricht --publish ab.
 #
 # Voraussetzungen: App/Signing.local.xcconfig (Developer ID), Sparkle-Schlüssel im Schlüsselbund,
 # Klon des Release-Repos neben diesem Repo (oder RELEASES_DIR setzen), angemeldetes «gh».
+# Für die Notarisierung: ein Schlüsselbund-Profil von notarytool (Standard «HAM-Tools», anderes Profil
+# über REMOTEAPP_NOTARY_PROFILE). Die Zugangsdaten selbst stehen nur im Schlüsselbund, nie im Repo.
 # Freigabe für alle Macs danach mit scripts/promote.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 PUBLISH=0
-[[ "${1:-}" == "--publish" ]] && PUBLISH=1
+NOTARIZE=0
+for argument in "$@"; do
+    case $argument in
+        --publish) PUBLISH=1; NOTARIZE=1 ;;
+        --notarize) NOTARIZE=1 ;;
+        *) print -u2 "Abbruch: unbekannte Option «$argument». Erlaubt: --notarize, --publish"; exit 2 ;;
+    esac
+done
 
 RELEASES_DIR=${RELEASES_DIR:-$ROOT/../remote-app-releases}
 KEY_ACCOUNT=net.funkwelt.remoteapp
+NOTARY_PROFILE=${REMOTEAPP_NOTARY_PROFILE:-HAM-Tools}
 SPARKLE_BIN=build-release/SourcePackages/artifacts/sparkle/Sparkle/bin
 APP=build-release/Build/Products/Release/RemoteApp.app
 
@@ -80,12 +93,53 @@ fi
 [[ "$(defaults read "$ROOT/$APP/Contents/Info" CFBundleVersion)" == "$BUILD" ]] || fail "Build-Nummer in der App stimmt nicht."
 [[ -n "$(defaults read "$ROOT/$APP/Contents/Info" SUPublicEDKey)" ]] || fail "Öffentlicher Sparkle-Schlüssel fehlt in der App."
 
+# Notarisierung: Apple prüft Signatur und Hardened Runtime und stellt ein Ticket aus, das an die App geheftet
+# wird. Das muss vor dem Packen geschehen: Das Ticket liegt in der App, und die Sparkle-Signatur gilt dem ZIP.
+if (( NOTARIZE )); then
+    UPLOAD=build-release/notary-upload.zip
+    NOTARY_LOG=build-release/notary.log
+    rm -f "$UPLOAD" "$NOTARY_LOG"
+    # notarytool nimmt keine .app; dieses ZIP dient nur dem Upload und ist nicht das Update-ZIP.
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$UPLOAD"
+    print "Notarisierung: Upload zu Apple mit Profil «$NOTARY_PROFILE» (dauert meist 1–5 Minuten) …"
+    if ! xcrun notarytool submit "$UPLOAD" --keychain-profile "$NOTARY_PROFILE" --wait > "$NOTARY_LOG" 2>&1; then
+        tail -5 "$NOTARY_LOG" >&2
+        fail "notarytool ist gescheitert (Protokoll: $NOTARY_LOG). Nichts veröffentlicht."
+    fi
+    # Der Exit-Code allein genügt nicht: Angenommen ist die App erst mit «status: Accepted».
+    if ! awk '/status: Accepted/ {found=1} END {exit !found}' "$NOTARY_LOG"; then
+        tail -5 "$NOTARY_LOG" >&2
+        fail "Apple hat die App nicht angenommen. Gründe: xcrun notarytool log <id> --keychain-profile $NOTARY_PROFILE (id in $NOTARY_LOG). Nichts veröffentlicht."
+    fi
+    rm -f "$UPLOAD"
+    xcrun stapler staple "$APP" >/dev/null 2>&1 || fail "Ticket konnte nicht an die App geheftet werden (stapler staple)."
+    xcrun stapler validate "$APP" >/dev/null 2>&1 || fail "Angeheftetes Ticket ist ungültig (stapler validate)."
+    codesign --verify --deep --strict "$APP" || fail "Signaturprüfung nach dem Anheften fehlgeschlagen."
+    spctl -a -vv -t exec "$APP" 2>&1 | awk '/source=Notarized Developer ID/ {found=1} END {exit !found}' \
+        || fail "Gatekeeper erkennt die App nicht als «Notarized Developer ID»."
+    print "Notarisiert, Ticket angeheftet, von Gatekeeper angenommen."
+fi
+
 rm -f "$ZIP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+if (( NOTARIZE )); then
+    # Gegenprobe am fertigen ZIP: Die ausgelieferte App muss das Ticket tragen.
+    UNPACKED=$(mktemp -d)
+    ditto -x -k "$ZIP" "$UNPACKED"
+    if ! xcrun stapler validate "$UNPACKED/RemoteApp.app" >/dev/null 2>&1; then
+        rm -rf "$UNPACKED"
+        fail "Die App im Update-ZIP trägt kein gültiges Ticket."
+    fi
+    rm -rf "$UNPACKED"
+fi
 SIGNATURE=$("$SPARKLE_BIN/sign_update" --account "$KEY_ACCOUNT" -p "$ZIP")
 [[ -n "$SIGNATURE" ]] || fail "Sparkle-Signatur konnte nicht erzeugt werden."
 LENGTH=$(stat -f %z "$ZIP")
-print "ZIP: $ZIP ($LENGTH Bytes), Signaturen geprüft."
+if (( NOTARIZE )); then
+    print "ZIP: $ZIP ($LENGTH Bytes), Signaturen geprüft, notarisiert."
+else
+    print "ZIP: $ZIP ($LENGTH Bytes), Signaturen geprüft, NICHT notarisiert – so nicht an fremde Macs weitergeben."
+fi
 
 if (( ! PUBLISH )); then
     print "Nichts veröffentlicht. Zum Veröffentlichen als Vorabversion: scripts/release.sh --publish"
