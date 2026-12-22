@@ -81,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             (name, description) = ("display.and.arrow.down", "RemoteApp – Host aktiv")
         case .viewerConnected:
             (name, description) = ("dot.radiowaves.left.and.right", "RemoteApp – dieser Mac wird gesteuert")
+        case .waiting:
+            (name, description) = ("display.trianglebadge.exclamationmark", "RemoteApp – Host wartet")
         case .failed:
             (name, description) = ("exclamationmark.triangle", "RemoteApp – Host-Fehler")
         }
@@ -155,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .starting: "Host startet …"
         case .listening(let address): "Host lauscht auf \(address)"
         case .viewerConnected(let endpoint, let peer, _): "Wird gesteuert von \(peer ?? "unbekannter Gegenstelle") (\(endpoint))"
+        case .waiting(let reason): reason
         case .failed(let reason): reason
         }
     }
@@ -198,6 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated { NSApp.abortModal() }
         }
         RunLoop.main.add(timeout, forMode: .common)
+        // Die Rückfrage läuft nach kurzer Zeit ab und lehnt dann ab; sie darf nicht hinter anderen Fenstern liegen.
+        alert.window.level = .floating
         let response = alert.runModal()
         timeout.invalidate()
         request.respond(response == .alertSecondButtonReturn)
@@ -268,7 +273,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         connectWindow = makeWindow(
             title: "Verbinden mit …",
             content: ConnectView(
-                initialText: text, peers: peers.records, initialPeerID: knownPeerID(for: text), initialError: error
+                initialText: text, peers: peers.records, initialPeerID: knownPeerID(for: text), initialError: error,
+                loadDevices: { await TailscaleQuery.devices() }
             ) { [weak self] text, peerID in
                 await self?.connect(to: text, peerID: peerID)
             })
@@ -366,7 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Fenster
 
     private func makeWindow(title: String, content: some View) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: content))
+        let controller = NSHostingController(rootView: content)
+        // Das Fenster folgt der Grösse des Inhalts, etwa wenn die Geräteliste nachgeladen ist.
+        controller.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(contentViewController: controller)
         window.title = title
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
@@ -377,6 +386,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func present(_ window: NSWindow?) {
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        // activate() ist nur eine Bitte: Als Menüleisten-App bekommt RemoteApp den Vordergrund nicht sicher,
+        // wenn gerade eine andere App aktiv ist. Das Fenster soll trotzdem sichtbar vorn liegen.
+        window?.orderFrontRegardless()
     }
 
     @objc private func quit() {

@@ -10,6 +10,8 @@ final class HostController {
         case starting
         case listening(address: String)
         case viewerConnected(endpoint: String, peer: String?, address: String)
+        /// Eingeschaltet, lauscht aber (noch) nicht – der Host versucht es von selbst wieder.
+        case waiting(String)
         case failed(String)
 
         var isOn: Bool { self != .off }
@@ -29,6 +31,11 @@ final class HostController {
     private var listenAddress: String?
     /// Gegenstellen wurden geändert, während ein Viewer verbunden war: nach dessen Ende neu starten.
     private var restartPending = false
+    /// Prüft regelmässig, ob der Host (neu) starten soll; läuft, solange der Host eingeschaltet ist.
+    private var recoveryTimer: Timer?
+    private static let recoveryInterval: TimeInterval = 5
+    /// Die Rechte-Dialoge nur einmal je Programmlauf anstossen, nicht bei jedem Wiederholversuch.
+    private var didRequestPermissions = false
 
     init(peers: PeerStore) {
         self.peers = peers
@@ -55,6 +62,7 @@ final class HostController {
     func start() {
         guard session == nil else { return }
         warning = nil
+        startRecoveryTimer()
         do {
             let hostPeers = try peers.hostPeers()
             guard !hostPeers.isEmpty else {
@@ -63,7 +71,8 @@ final class HostController {
             }
             // In der App lauscht der Host ausschliesslich auf der Tailscale-Adresse.
             guard let address = ListenAddress.tailscaleIPv4() else {
-                state = .failed("Tailscale ist nicht verbunden")
+                // Kein Fehler, sondern ein Wartezustand: Die App startet bei der Anmeldung oft vor Tailscale.
+                state = .waiting("Wartet auf Tailscale – der Host startet von selbst, sobald es verbunden ist")
                 return
             }
             let newSession = try HostSession(listenHost: address, port: PeerAddress.defaultPort, peers: hostPeers)
@@ -79,22 +88,67 @@ final class HostController {
             state = .starting
             newSession.start()
             // Rechte früh anfragen, damit die Dialoge nicht erst beim ersten Viewer kommen.
-            if !HostPermissions.hasScreenCaptureAccess() {
-                HostPermissions.requestScreenCaptureAccess()
+            if !didRequestPermissions {
+                didRequestPermissions = true
+                if !HostPermissions.hasScreenCaptureAccess() {
+                    HostPermissions.requestScreenCaptureAccess()
+                }
+                _ = HostPermissions.isAccessibilityTrusted(prompt: true)
             }
-            _ = HostPermissions.isAccessibilityTrusted(prompt: true)
         } catch {
             state = .failed("Host konnte nicht starten: \(error)")
         }
     }
 
     func stop() {
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+        haltSession()
+        state = .off
+    }
+
+    /// Beendet die laufende Sitzung, lässt den Host aber eingeschaltet (für den Neustart von selbst).
+    private func haltSession() {
         session?.stop()
         session = nil
         listenAddress = nil
         warning = nil
         restartPending = false
-        state = .off
+    }
+
+    private func startRecoveryTimer() {
+        guard recoveryTimer == nil else { return }
+        let timer = Timer(timeInterval: Self.recoveryInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recover() }
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        recoveryTimer = timer
+    }
+
+    private func recover() {
+        let phase: HostRecovery.Phase
+        switch state {
+        case .waiting:
+            phase = .waiting
+        case .starting, .listening:
+            guard let listenAddress else { return }
+            phase = .idle(listenAddress: listenAddress)
+        case .viewerConnected:
+            phase = .busy
+        case .off, .failed:
+            // Aus, oder ein Fehler, den Warten nicht behebt (z. B. keine Gegenstelle eingerichtet).
+            return
+        }
+        switch HostRecovery.action(phase: phase, tailscaleAddress: ListenAddress.tailscaleIPv4()) {
+        case .none:
+            break
+        case .start:
+            start()
+        case .restart:
+            haltSession()
+            start()
+        }
     }
 
     private func handle(_ event: HostEvent) {
@@ -104,7 +158,8 @@ final class HostController {
             state = .listening(address: address)
         case .listenerFailed(let reason):
             session = nil
-            state = .failed("Lauschen fehlgeschlagen: \(reason)")
+            listenAddress = nil
+            state = .waiting("Lauschen fehlgeschlagen (\(reason)) – neuer Versuch folgt von selbst")
         case .viewerConnected(let endpoint, let peer):
             warning = nil
             state = .viewerConnected(endpoint: endpoint, peer: peer, address: address)

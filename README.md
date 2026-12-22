@@ -12,6 +12,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Wahlweise Rückfrage am Host, bevor eine Gegenstelle steuern darf
 - Start bei der Anmeldung, automatische Updates (Sparkle)
 - Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
+- Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
 
 ## Was sie nicht kann
 
@@ -53,7 +54,7 @@ Ohne weitere Einstellung wird nur ad hoc signiert. Das reicht zum Ausprobieren, 
 2. Auf dem einen Mac «Pairing …» öffnen, einen Namen für die Gegenstelle eingeben und «Neuen Schlüssel erzeugen» wählen, dann «Schlüssel kopieren».
 3. Auf dem anderen Mac unter «Pairing …» einen Namen eingeben, den Schlüssel einfügen und «Übernehmen» wählen.
 4. Auf dem Mac, der gesteuert werden soll: bei der Gegenstelle «Darf diesen Mac steuern» einschalten, bei Bedarf auch «Verbindung muss an diesem Mac bestätigt werden». Dann «Host aktiv» im Menü einschalten und die beiden Rechte erteilen.
-5. Auf dem steuernden Mac «Verbinden mit …» wählen und die Tailscale-Adresse oder den Tailscale-Gerätenamen des Hosts eingeben, zum Beispiel `100.64.0.2` oder `mac-studio`.
+5. Auf dem steuernden Mac «Verbinden mit …» wählen. Die anderen Macs des Tailnets stehen zur Auswahl, mit Anzeige, ob sie online sind; ein Klick füllt das Adressfeld. Von Hand geht es weiterhin: Tailscale-Adresse oder Tailscale-Gerätename des Hosts, zum Beispiel `100.64.0.2` oder `mac-studio`.
 
 Der Host lauscht ausschliesslich auf der Tailscale-Adresse des Mac, Standard-Port ist 7444.
 

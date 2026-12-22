@@ -247,6 +247,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     public func show() {
         if let window {
             window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
             NSApp.activate()
             return
         }
@@ -267,6 +268,8 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         window.makeFirstResponder(videoView)
         window.center()
         window.makeKeyAndOrderFront(nil)
+        // Auch ohne Vordergrund sichtbar vorn: activate() ist für eine Menüleisten-App nur eine Bitte.
+        window.orderFrontRegardless()
         self.window = window
         NSApp.activate()
 
