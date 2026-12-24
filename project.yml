@@ -37,7 +37,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.funkwelt.remoteapp
         PRODUCT_NAME: RemoteApp
-        MARKETING_VERSION: "0.7.0"
+        MARKETING_VERSION: "0.8.3"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES

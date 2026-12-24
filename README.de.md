@@ -17,6 +17,7 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Dateien an den gesteuerten Mac senden, indem man sie auf das Viewer-Fenster zieht – nur, wenn dieser Mac es der Gegenstelle erlaubt hat
 - Gemeinsame Zwischenablage für reinen Text in beide Richtungen, solange das Viewer-Fenster aktiv ist – nur, wenn beide Macs sie füreinander eingeschaltet haben
 - Der Viewer verbindet sich nach einem Netzausfall von selbst neu: Das letzte Bild bleibt abgedunkelt stehen, eine Minute lang wird neu versucht, danach bietet das Fenster «Erneut verbinden» an. Erkannt wird ein Ausfall nur, wenn auch der gesteuerte Mac diese Funktion kennt
+- Der gesteuerte Mac passt Bitrate und Bildrate von selbst an die Leitung an, damit das Bild über Tethering oder ein schwaches WLAN nicht hinterherhinkt. Im Viewer-Fenster lässt sich zusätzlich eine Obergrenze für die Datenrate wählen: «Unbegrenzt» (bis 10 Mbit/s), «Sparsam» (bis 3 Mbit/s) oder «Minimal» (bis 1 Mbit/s), je Gegenstelle gemerkt. Die Werte gelten im Mittel, einzelne Sekunden können darüber liegen. Am genauesten regelt der gesteuerte Mac, wenn beide Macs diese Fassung haben
 - Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
 - Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
 

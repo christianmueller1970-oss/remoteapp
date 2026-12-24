@@ -32,6 +32,26 @@
         }
       }
     },
+    "Economical": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparsam"
+          }
+        }
+      }
+    },
+    "Minimal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimal"
+          }
+        }
+      }
+    },
     "My Macs": {
       "localizations": {
         "de": {
@@ -68,6 +88,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der andere Mac wird bereits von jemandem gesteuert."
+          }
+        }
+      }
+    },
+    "Unlimited": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbegrenzt"
           }
         }
       }

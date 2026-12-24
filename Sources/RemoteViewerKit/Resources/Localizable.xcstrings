@@ -142,6 +142,16 @@
         }
       }
     },
+    "Measured by the other Mac: data rate of the picture it produced / data rate it is set to, pictures per second, how far this window lags behind. ⏸ means it is holding pictures back until the line has caught up.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom anderen Mac gemessen: erzeugte Datenrate des Bildes / gestellte Datenrate, Bilder pro Sekunde, Verzug dieses Fensters. ⏸ heisst, er hält Bilder zurück, bis die Leitung aufgeholt hat."
+          }
+        }
+      }
+    },
     "Not enough free space on the other Mac for \"%@\".": {
       "localizations": {
         "de": {
@@ -182,6 +192,16 @@
         }
       }
     },
+    "Show measurements": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messwerte anzeigen"
+          }
+        }
+      }
+    },
     "The host closed the connection": {
       "localizations": {
         "de": {
@@ -208,6 +228,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der andere Mac nimmt von diesem Mac keine Dateien an. Das lässt sich dort unter «Pairing …» erlauben."
+          }
+        }
+      }
+    },
+    "Upper limit for the data rate of the picture. The other Mac stays below it even if the connection could carry more. Remembered per peer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obergrenze für die Datenrate des Bildes. Der andere Mac bleibt darunter, auch wenn die Leitung mehr hergäbe. Wird je Gegenstelle gemerkt."
           }
         }
       }

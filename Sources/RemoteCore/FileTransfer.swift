@@ -100,6 +100,12 @@ public struct HostCapabilities: OptionSet, Sendable {
     /// Dieser Host schickt in festem Takt ein Lebenszeichen (`FrameType.heartbeat`). Nur dann darf ein Viewer
     /// aus Stille auf einen Unterbruch schliessen.
     public static let heartbeat = HostCapabilities(rawValue: 1 << 2)
+    /// Dieser Host hält sich an eine Obergrenze für die Datenrate, die der Viewer wählt (`FrameType.rateLimit`).
+    public static let rateLimit = HostCapabilities(rawValue: 1 << 3)
+    /// Dieser Host wertet Empfangsbestätigungen für Bilder aus (`FrameType.videoReceipt`).
+    public static let deliveryReport = HostCapabilities(rawValue: 1 << 4)
+    /// Dieser Host schickt auf Wunsch Messwerte zum laufenden Bild (`FrameType.streamStats`).
+    public static let statistics = HostCapabilities(rawValue: 1 << 5)
 
     public init(decoding data: Data) { self.init(rawValue: data.first ?? 0) }
     public func encoded() -> Data { Data([rawValue]) }

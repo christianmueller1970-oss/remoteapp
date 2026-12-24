@@ -56,6 +56,12 @@ public struct VideoFramePayload: Equatable, Sendable {
         self.data = reader.remaining()
     }
 
+    /// Nur der Zeitstempel, ohne die Bilddaten zu kopieren.
+    public static func pts(of payload: Data) throws -> Int64 {
+        var reader = ByteReader(payload)
+        return Int64(bitPattern: try reader.readUInt64())
+    }
+
     public func encoded() -> Data {
         var out = Data(capacity: 9 + data.count)
         out.appendBigEndian(UInt64(bitPattern: ptsNanoseconds))

@@ -32,6 +32,14 @@ public enum FrameType: UInt8, Sendable {
     /// Lebenszeichen ohne Inhalt, in festem Takt; Host → Viewer, nur an Gegenseiten mit ausgehandeltem Nachweis.
     /// Ohne es wäre ein stehendes Bild nicht von einem Netzausfall zu unterscheiden: Das System meldet ihn nicht.
     case heartbeat = 14
+    /// Gewählte Obergrenze für die Datenrate des Bildes; Viewer → Host, nur an Hosts, die sie angekündigt haben.
+    case rateLimit = 15
+    /// Empfangsbestätigung für ein Bild (dessen Zeitstempel); Viewer → Host, nur an Hosts, die sie angekündigt
+    /// haben. Daran erkennt der Host, was die Leitung trägt.
+    case videoReceipt = 16
+    /// Messwerte des Hosts zum laufenden Bild (`StreamStats`), einmal je Sekunde; Host → Viewer, nur an Viewer,
+    /// die sie angekündigt haben. Dient allein der Anzeige.
+    case streamStats = 17
 }
 
 /// Das Lebenszeichen des Host.

@@ -10,10 +10,37 @@ import VideoToolbox
 public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     /// Meldungen des Hosts; vor `start()` setzen. Wird auf einer internen Queue aufgerufen.
     public var onEvent: (@Sendable (HostEvent) -> Void)?
-    /// Liegt mehr als das unversendet im Socket-Puffer, werden Bilder vor dem Kodieren verworfen.
-    private static let maxPendingBytes = 2 * 1024 * 1024
-    private static let frameRate: Int32 = 30
-    private static let bitRate = 10_000_000
+    /// Ausgangswerte jeder neuen Sitzung; im Betrieb stellt die Regelung (oder `setRate`) sie um.
+    public static let defaultFrameRate = 30
+    public static let defaultBitRate = 10_000_000
+    private var frameRate = HostSession.defaultFrameRate
+    private var bitRate = HostSession.defaultBitRate
+    private var streamConfiguration: SCStreamConfiguration?
+    /// Vom Viewer gewählte Obergrenze der laufenden Sitzung. Der Host merkt sie sich nicht über die Sitzung hinaus.
+    private var rateLimit = RateLimit.unlimited
+    /// Passt Bitrate und Bildrate an die Leitung an. Vor `start()` abschalten, wenn von Hand gestellt wird
+    /// (Messreihen mit `setRate`).
+    public var adjustsRateAutomatically = true
+    private var controller = RateController(ceiling: HostSession.defaultBitRate)
+    private var controlTimer: DispatchSourceTimer?
+    /// Seit dem letzten Takt der Regelung dem Socket übergeben bzw. vom System angenommen.
+    private var controlQueuedBytes = 0
+    private var controlSentBytes = 0
+    /// Messwerte für den Viewer: läuft nur, wenn er sie angekündigt hat.
+    private var statsTimer: DispatchSourceTimer?
+    private var statsQueuedBytes = 0
+    /// Was der Viewer als empfangen bestätigt hat. Ältere Viewer bestätigen nichts; dann misst die Regelung
+    /// am Rückstau im eigenen Socket.
+    private var delivery = DeliveryTracker()
+    private static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    /// Messmodus: einmal pro Sekunde eine Zeile über Aufnahme, Kodierung, Versand und Rückstau der laufenden
+    /// Sitzung. Vor `start()` setzen. Nur zum Messen; englisch wie alle Protokollzeilen.
+    public var onTrace: (@Sendable (String) -> Void)?
+    private var traceTimer: DispatchSourceTimer?
+    private var traceSeconds = 0
+    private var trace = TraceCounters()
+    private var transferReport: NWConnection.PendingDataTransferReport?
 
     private let queue = DispatchQueue(label: "net.funkwelt.remoteapp.host")
     private let listener: NWListener
@@ -27,7 +54,8 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var stream: SCStream?
     private var encoder: VTCompressionSession?
     /// Rückstau-Steuerung; hält bei vollem Socket das neueste Bild zurück statt es zu verlieren.
-    private var gate = BackpressureGate<PendingImage>(limit: HostSession.maxPendingBytes)
+    private var gate = BackpressureGate<PendingImage>(
+        limit: RateController(ceiling: HostSession.defaultBitRate).backlogLimit)
     private var needsKeyframe = true
     /// `connection` ist immer der bestätigte Viewer; Verbindungen im Handshake warten hier.
     private var slot = ViewerSlot<ObjectIdentifier>(maxPending: 4)
@@ -371,6 +399,14 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             filesAllowed: HostAdmission.maySendFiles(provenIdentity: provenIdentity, peers: peers),
             clipboardAllowed: HostAdmission.sharesClipboard(provenIdentity: provenIdentity, peers: peers))
         receiveInput(viewer)
+        frameRate = Self.defaultFrameRate
+        bitRate = Self.defaultBitRate
+        rateLimit = .unlimited
+        controller = RateController(ceiling: Self.defaultBitRate)
+        delivery = DeliveryTracker()
+        gate.limit = controller.backlogLimit
+        startControl()
+        startTrace()
         Task { await self.startCapture(for: viewer) }
     }
 
@@ -392,7 +428,8 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         if directory != nil {
             fileQueue.async { sink.removeLeftovers() }
         }
-        var capabilities: HostCapabilities = directory != nil ? [.fileTransfer, .heartbeat] : [.heartbeat]
+        var capabilities: HostCapabilities = [.heartbeat, .rateLimit, .deliveryReport, .statistics]
+        if directory != nil { capabilities.insert(.fileTransfer) }
         if clipboardAllowed { capabilities.insert(.clipboard) }
         viewer.send(
             content: Frame(type: .hostCapabilities, payload: capabilities.encoded()).encoded(),
@@ -416,11 +453,43 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private func stopHeartbeat() {
         heartbeat?.cancel()
         heartbeat = nil
+        statsTimer?.cancel()
+        statsTimer = nil
+    }
+
+    /// Schickt dem Viewer einmal je Sekunde, was der Host über das Bild weiss. Wie das Lebenszeichen geht das am
+    /// Rückstau vorbei: Gerade bei Stau soll die Anzeige stimmen.
+    private func startStats(for viewer: NWConnection) {
+        guard statsTimer == nil else { return }
+        statsQueuedBytes = 0
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.connection === viewer else { return }
+            let now = Self.now()
+            let stats = StreamStats(
+                targetBitRate: self.bitRate, producedBitRate: self.statsQueuedBytes * 8, frameRate: self.frameRate,
+                delayMilliseconds: self.delivery.isReporting
+                    ? Int((self.delivery.delay(at: now) * 1000).rounded()) : nil,
+                isHolding: self.gate.isHeld)
+            self.statsQueuedBytes = 0
+            viewer.send(
+                content: Frame(type: .streamStats, payload: stats.encoded()).encoded(),
+                completion: .contentProcessed { _ in })
+        }
+        statsTimer = timer
+        timer.resume()
     }
 
     /// Der Viewer hat gesagt, was er mitmacht. Erst jetzt – beide Seiten wollen es – beginnt der Abgleich der
     /// Zwischenablage. Der Host schickt nur, was ab jetzt kopiert wird.
     private func viewerAnnounced(_ capabilities: ViewerCapabilities, viewer: NWConnection) {
+        // Der Viewer kündigt in mehreren Rahmen an; was einmal angekündigt ist, bleibt.
+        if capabilities.contains(.statistics) { startStats(for: viewer) }
+        if capabilities.contains(.deliveryReport) {
+            delivery.expectsReceipts = true
+            updateHold()
+        }
         guard clipboardAllowed, clipboard == nil, capabilities.contains(.clipboard) else { return }
         let bridge = ClipboardBridge(sendsExisting: false, active: true) { [weak self] payload in
             self?.queue.async {
@@ -479,7 +548,36 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                         case .clipboard:
                             // Ohne laufenden Abgleich (kein Recht, nicht angekündigt) wird der Inhalt verworfen.
                             self.clipboard?.receive(frame.payload)
-                        case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply, .heartbeat:
+                        case .rateLimit:
+                            // Unbekannte Stufen (neuerer Viewer) übergehen.
+                            if let limit = RateLimit(decoding: frame.payload) {
+                                self.rateLimit = limit
+                                self.log("Viewer chose rate limit: \(limit.maxBitRate / 1000) kbit/s")
+                                if self.adjustsRateAutomatically {
+                                    self.apply(self.controller.setCeiling(limit.maxBitRate))
+                                } else {
+                                    self.setRate(bitRate: limit.maxBitRate, frameRate: self.frameRate)
+                                }
+                            }
+                        case .videoReceipt:
+                            if let receipt = VideoReceipt(decoding: frame.payload) {
+                                let wasFirst = self.delivery.firstDelivery == nil
+                                self.delivery.received(pts: receipt.ptsNanoseconds, at: Self.now())
+                                // War schon das erste Bild lange unterwegs, ist die Leitung langsam: gleich
+                                // darunter beginnen, statt sie erst zu überfüllen.
+                                if wasFirst, self.adjustsRateAutomatically, let first = self.delivery.firstDelivery,
+                                   first.seconds > 0.5 {
+                                    let link = Int(Double(first.bytes * 8) / first.seconds)
+                                    let before = self.controller.bitRate
+                                    let rate = self.controller.seed(linkBitRate: link)
+                                    if rate.bitRate != before {
+                                        self.log("First picture took \(Int(first.seconds * 1000)) ms, starting at \(rate.bitRate / 1000) kbit/s, \(rate.frameRate) fps")
+                                        self.apply(rate)
+                                    }
+                                }
+                                self.updateHold()
+                            }
+                        case .videoConfig, .videoFrame, .peerProof, .hostStatus, .hostCapabilities, .fileReply, .heartbeat, .streamStats:
                             break  // Hat auf dem Rückkanal nichts verloren.
                         }
                     }
@@ -529,6 +627,9 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         clipboard = nil
         clipboardAllowed = false
         stopHeartbeat()
+        stopControl()
+        stopTrace()
+        streamConfiguration = nil
         gate.reset()
         let oldStream = stream
         stream = nil
@@ -539,6 +640,144 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         if let oldStream {
             Task { try? await oldStream.stopCapture() }
         }
+    }
+
+    // MARK: - Rate
+
+    /// Stellt Bitrate (bit/s) und Bildrate der laufenden Sitzung um. Ohne Sitzung wirkungslos; jede neue
+    /// Sitzung beginnt wieder mit den Ausgangswerten.
+    public func setRate(bitRate newBitRate: Int, frameRate newFrameRate: Int) {
+        queue.async { self.applyRate(bitRate: newBitRate, frameRate: newFrameRate) }
+    }
+
+    /// Nur auf `queue`. Solange der Encoder noch nicht steht, geschieht nichts; `startCapture` holt es nach.
+    private func applyRate(bitRate newBitRate: Int, frameRate newFrameRate: Int) {
+        guard connection != nil, let encoder, newBitRate > 0, newFrameRate > 0 else { return }
+        if newBitRate != bitRate {
+            let status = VTSessionSetProperty(
+                encoder, key: kVTCompressionPropertyKey_AverageBitRate, value: newBitRate as CFNumber)
+            if status == noErr {
+                bitRate = newBitRate
+            } else {
+                log("Bit rate not changed (status \(status))")
+            }
+        }
+        guard newFrameRate != frameRate, let stream, let configuration = streamConfiguration else { return }
+        _ = VTSessionSetProperty(
+            encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: newFrameRate as CFNumber)
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(newFrameRate))
+        frameRate = newFrameRate
+        nonisolated(unsafe) let update = configuration
+        Task {
+            do {
+                try await stream.updateConfiguration(update)
+            } catch {
+                self.log("Frame rate not changed: \(error)")
+            }
+        }
+    }
+
+    // MARK: - Regelung
+
+    /// Stellt, was die Regelung verlangt, und zieht die Schwelle nach, ab der Bilder zurückgehalten werden.
+    private func apply(_ rate: RateController.Rate) {
+        gate.limit = controller.backlogLimit
+        applyRate(bitRate: rate.bitRate, frameRate: rate.frameRate)
+    }
+
+    private func startControl() {
+        stopControl()
+        guard adjustsRateAutomatically else { return }
+        controlQueuedBytes = 0
+        controlSentBytes = 0
+        let interval = DispatchTimeInterval.milliseconds(1000 / RateController.ticksPerSecond)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.connection != nil else { return }
+            let before = self.controller.bitRate
+            // Bestätigt der Viewer den Empfang, zählt, was überfällig ist und was wirklich ankam; sonst der
+            // Rückstau im eigenen Socket und was das System angenommen hat.
+            self.updateHold()
+            let delivered = self.delivery.takeDeliveredBytes()
+            let reporting = self.delivery.isReporting
+            self.controller.deliveryIsConfirmed = reporting
+            let rate = self.controller.update(.init(
+                pendingBytes: reporting ? self.delivery.overdueBytes(at: Self.now()) : self.gate.pendingBytes,
+                sentBytes: reporting ? delivered : self.controlSentBytes,
+                queuedBytes: self.controlQueuedBytes))
+            self.controlQueuedBytes = 0
+            self.controlSentBytes = 0
+            guard rate.bitRate != before else { return }
+            self.log("Rate adjusted to the line: \(rate.bitRate / 1000) kbit/s, \(rate.frameRate) fps")
+            self.apply(rate)
+        }
+        controlTimer = timer
+        timer.resume()
+    }
+
+    private func stopControl() {
+        controlTimer?.cancel()
+        controlTimer = nil
+    }
+
+    /// Hinkt der Viewer weit hinterher, hilft kein weiteres Bild: Es käme erst nach allem an, was schon
+    /// unterwegs ist. Dann wird zurückgehalten, bis der Stau abgeflossen ist, und mit dem neuesten Bild
+    /// fortgefahren. Nur mit Empfangsbestätigungen; ohne sie ist der Verzug nicht bekannt.
+    private func updateHold() {
+        guard adjustsRateAutomatically else { return }
+        let hold = delivery.holdsPictures(at: Self.now(), held: gate.isHeld)
+        guard hold != gate.isHeld else { return }
+        if let deferred = gate.setHeld(hold) {
+            encode(deferred)
+        }
+    }
+
+    // MARK: - Messmodus
+
+    private func startTrace() {
+        stopTrace()
+        guard onTrace != nil else { return }
+        trace = TraceCounters()
+        traceSeconds = 0
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.traceSeconds += 1
+            let counters = self.trace
+            self.trace = TraceCounters()
+            let now = Self.now()
+            let line = counters.line(
+                second: self.traceSeconds, bitRate: self.bitRate, frameRate: self.frameRate,
+                pendingBytes: self.gate.pendingBytes, blocked: self.gate.isBlocked)
+                + (self.delivery.isReporting
+                    ? "  overdue \(self.delivery.overdueBytes(at: now) / 1000) kB"
+                        + "  behind \(Int((self.delivery.delay(at: now) * 1000).rounded())) ms"
+                    : "")
+            // Was das System über die Leitung meldet: wirklich gesendete Bytes, Laufzeit und Wiederholungen.
+            // Der Bericht deckt die Zeit seit dem letzten Takt.
+            guard let viewer = self.connection, let report = self.transferReport else {
+                self.onTrace?(line)
+                return
+            }
+            self.transferReport = viewer.startDataTransferReport()
+            report.collect(queue: self.queue) { [weak self] result in
+                let path = result.aggregatePathReport
+                self?.onTrace?(line + TraceCounters.wire(
+                    sentBytes: path.sentTransportByteCount, retransmittedBytes: path.retransmittedTransportByteCount,
+                    smoothedRTT: path.transportSmoothedRTT))
+            }
+        }
+        transferReport = connection?.startDataTransferReport()
+        traceTimer = timer
+        timer.resume()
+    }
+
+    private func stopTrace() {
+        traceTimer?.cancel()
+        traceTimer = nil
+        transferReport = nil
     }
 
     // MARK: - Aufnahme
@@ -559,7 +798,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             configuration.width = width
             configuration.height = height
             configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.frameRate)
+            configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(Self.defaultFrameRate))
             configuration.showsCursor = true
             configuration.queueDepth = 3
 
@@ -575,6 +814,13 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 injector.displayBounds = displayBounds
                 encoder = newEncoder
                 stream = newStream
+                streamConfiguration = configuration
+                // Die Wahl des Viewers (oder ein erster Schritt der Regelung) kann vor dem Encoder gekommen sein.
+                if adjustsRateAutomatically {
+                    apply(controller.rate)
+                } else if rateLimit != .unlimited {
+                    applyRate(bitRate: rateLimit.maxBitRate, frameRate: frameRate)
+                }
                 return true
             }
             guard stillConnected else {
@@ -609,8 +855,8 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
-            kVTCompressionPropertyKey_AverageBitRate: bitRate,
-            kVTCompressionPropertyKey_ExpectedFrameRate: frameRate,
+            kVTCompressionPropertyKey_AverageBitRate: defaultBitRate,
+            kVTCompressionPropertyKey_ExpectedFrameRate: defaultFrameRate,
             // TCP verliert nichts: Keyframes braucht es nur beim Verbindungsaufbau, nicht periodisch.
             kVTCompressionPropertyKey_MaxKeyFrameInterval: 3600,
         ]
@@ -637,8 +883,11 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         else { return }
         // Staut sich der Socket, wird vor dem Kodieren zurückgehalten – so bleibt der Strom dekodierbar.
         let image = PendingImage(pixelBuffer: pixelBuffer, presentationTime: sampleBuffer.presentationTimeStamp)
+        trace.captured += 1
         if let ready = gate.offer(image) {
             encode(ready)
+        } else {
+            trace.held += 1
         }
     }
 
@@ -648,6 +897,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
             : nil
         needsKeyframe = false
+        trace.encoded += 1
         let status = VTCompressionSessionEncodeFrame(
             encoder, imageBuffer: image.pixelBuffer,
             presentationTimeStamp: image.presentationTime,
@@ -721,14 +971,50 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         guard connection === viewer else { return }
         for frame in frames {
             let data = frame.encoded()
+            if frame.type == .videoFrame, let pts = try? VideoFramePayload.pts(of: frame.payload) {
+                delivery.queued(pts: pts, bytes: data.count, at: Self.now())
+                updateHold()
+            }
             gate.didQueue(bytes: data.count)
+            controlQueuedBytes += data.count
+            if frame.type == .videoFrame { statsQueuedBytes += data.count }
+            trace.queuedBytes += data.count
+            trace.maxPendingBytes = max(trace.maxPendingBytes, gate.pendingBytes)
             viewer.send(content: data, completion: .contentProcessed { [weak self] _ in
                 guard let self, self.connection === viewer else { return }
+                self.controlSentBytes += data.count
+                self.trace.sentBytes += data.count
                 if let deferred = self.gate.didSend(bytes: data.count) {
                     self.encode(deferred)
                 }
             })
         }
+    }
+}
+
+/// Zähler einer Sekunde im Messmodus.
+struct TraceCounters {
+    /// Von der Aufnahme gelieferte Bilder mit Inhalt.
+    var captured = 0
+    /// Davon wegen Rückstau zurückgehalten (nicht kodiert).
+    var held = 0
+    var encoded = 0
+    /// An den Socket übergeben und vom System als verarbeitet gemeldet.
+    var queuedBytes = 0
+    var sentBytes = 0
+    /// Grösster Rückstau im Socket während der Sekunde.
+    var maxPendingBytes = 0
+
+    func line(second: Int, bitRate: Int, frameRate: Int, pendingBytes: Int, blocked: Bool) -> String {
+        "t=\(second)s  target \(bitRate / 1000) kbit/s \(frameRate) fps  captured \(captured)  encoded \(encoded)  "
+            + "held \(held)  queued \(queuedBytes * 8 / 1000) kbit/s  sent \(sentBytes * 8 / 1000) kbit/s  "
+            + "pending \(pendingBytes / 1000) kB (max \(maxPendingBytes / 1000) kB)\(blocked ? "  BLOCKED" : "")"
+    }
+
+    /// Zusatz zur Messzeile: was laut System in der Sekunde wirklich über die Leitung ging.
+    static func wire(sentBytes: UInt64, retransmittedBytes: UInt64, smoothedRTT: TimeInterval) -> String {
+        "  wire \(sentBytes * 8 / 1000) kbit/s  rtt \(Int((smoothedRTT * 1000).rounded())) ms"
+            + "  resent \(retransmittedBytes / 1000) kB"
     }
 }
 

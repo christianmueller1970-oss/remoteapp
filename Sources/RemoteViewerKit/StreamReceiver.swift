@@ -43,12 +43,16 @@ public final class StreamReceiver: @unchecked Sendable {
     /// Der Host sagt, was er dieser Gegenstelle über Bild und Eingabe hinaus anbietet. Bleibt die Mitteilung
     /// aus, ist der Host eine ältere Fassung.
     public var onCapabilities: (@Sendable (HostCapabilities) -> Void)?
+    /// Messwerte des Hosts zum laufenden Bild, etwa einmal je Sekunde; nur von Hosts, die sie anbieten.
+    public var onStats: (@Sendable (StreamStats) -> Void)?
     /// Fortschritt und Ergebnis gesendeter Dateien.
     public var onFileEvent: (@Sendable (FileUploader.Event) -> Void)?
     /// Was das System über den Zustand der Verbindung meldet (Pfad, Tragfähigkeit) – nur zum Messen und
     /// Protokollieren, englisch wie alle Protokollzeilen.
     public var onDiagnostic: (@Sendable (String) -> Void)?
     private var capabilities: HostCapabilities = []
+    /// Gewählte Obergrenze für die Datenrate; geht an den Host, sobald er sagt, dass er sie beachtet.
+    private var rateLimit = RateLimit.unlimited
     /// Dateien lesen läuft neben der Sitzung: Liegt die Quelle auf einem trägen Netzlaufwerk, dürfen weder Bild
     /// noch Eingabe noch der Abbruch hängen bleiben. `uploader` wird nur auf dieser Queue benutzt.
     private let fileQueue = DispatchQueue(label: "net.funkwelt.remoteapp.viewer.files")
@@ -158,6 +162,22 @@ public final class StreamReceiver: @unchecked Sendable {
             let data = Frame(type: .input, payload: event.encoded()).encoded()
             self.connection.send(content: data, completion: .contentProcessed { _ in })
         }
+    }
+
+    /// Wählt die Obergrenze für die Datenrate des Bildes. Ältere Hosts bekommen den Rahmen nie.
+    public func setRateLimit(_ limit: RateLimit) {
+        queue.async {
+            guard limit != self.rateLimit else { return }
+            self.rateLimit = limit
+            self.sendRateLimit()
+        }
+    }
+
+    private func sendRateLimit() {
+        guard capabilities.contains(.rateLimit), !ended else { return }
+        connection.send(
+            content: Frame(type: .rateLimit, payload: rateLimit.encoded()).encoded(),
+            completion: .contentProcessed { _ in })
     }
 
     /// Schickt Dateien an den Host, eine nach der anderen. Wirkt nur, wenn der Host Bild schickt und dieser
@@ -296,6 +316,13 @@ public final class StreamReceiver: @unchecked Sendable {
             onFormat?(CMVideoFormatDescriptionGetDimensions(newFormat))
         case .videoFrame:
             let payload = try VideoFramePayload(decoding: frame.payload)
+            if capabilities.contains(.deliveryReport) {
+                // Sofort bestätigen, noch vor dem Dekodieren: Der Host misst daran die Leitung.
+                let receipt = VideoReceipt(ptsNanoseconds: payload.ptsNanoseconds)
+                connection.send(
+                    content: Frame(type: .videoReceipt, payload: receipt.encoded()).encoded(),
+                    completion: .contentProcessed { _ in })
+            }
             stats.frames += 1
             if payload.isKeyframe { stats.keyframes += 1 }
             guard let format, let onSample else { return }
@@ -309,6 +336,20 @@ public final class StreamReceiver: @unchecked Sendable {
             capabilities = HostCapabilities(decoding: frame.payload)
             liveness.hostAnnounced(capabilities, at: .now)
             if liveness.isWatching { startLivenessTimer() }
+            sendRateLimit()
+            if capabilities.contains(.deliveryReport) {
+                // Ankündigen, dass jedes Bild bestätigt wird: Der Host wartet dann nach dem ersten Bild darauf.
+                connection.send(
+                    content: Frame(type: .viewerCapabilities, payload: ViewerCapabilities.deliveryReport.encoded())
+                        .encoded(),
+                    completion: .contentProcessed { _ in })
+            }
+            if capabilities.contains(.statistics) {
+                connection.send(
+                    content: Frame(type: .viewerCapabilities, payload: ViewerCapabilities.statistics.encoded())
+                        .encoded(),
+                    completion: .contentProcessed { _ in })
+            }
             onCapabilities?(capabilities)
             if capabilities.contains(.clipboard) { startClipboard() }
         case .clipboard:
@@ -321,6 +362,11 @@ public final class StreamReceiver: @unchecked Sendable {
             }
         case .heartbeat:
             stats.heartbeats += 1
+        case .streamStats:
+            // Unlesbare Messwerte übergehen.
+            if let values = StreamStats(decoding: frame.payload) { onStats?(values) }
+        case .rateLimit, .videoReceipt:
+            break  // Laufen nur Viewer → Host.
         case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel, .viewerCapabilities:
             break  // Laufen nur Viewer → Host.
         }

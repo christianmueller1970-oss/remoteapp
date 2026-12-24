@@ -79,6 +79,14 @@ private enum Catalogs {
         "Verbindung unterbrochen, neuer Versuch …",
         "Verbindung unterbrochen. Der andere Mac war nicht erreichbar.",
         "Erneut verbinden",
+        // Sparmodus
+        "Unbegrenzt",
+        "Sparsam",
+        "Minimal",
+        "Obergrenze für die Datenrate des Bildes. Der andere Mac bleibt darunter, auch wenn die Leitung mehr hergäbe. Wird je Gegenstelle gemerkt.",
+        // Messwerte
+        "Messwerte anzeigen",
+        "Vom anderen Mac gemessen: erzeugte Datenrate des Bildes / gestellte Datenrate, Bilder pro Sekunde, Verzug dieses Fensters. ⏸ heisst, er hält Bilder zurück, bis die Leitung aufgeholt hat.",
     ]
     let changed = try Catalogs.entries().compactMap { entry -> String? in
         guard let german = entry.german else { return nil }

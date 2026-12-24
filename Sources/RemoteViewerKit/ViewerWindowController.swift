@@ -256,6 +256,22 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     private let zoomPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     /// Die gewählte Darstellung wird je Gegenstelle gemerkt: Ein grosser Monitor braucht Zoom, ein kleiner nicht.
     private let zoomDefaultsKey: String
+    /// Auswahl der Obergrenze für die Datenrate; sichtbar nur, wenn der Host sie beachtet.
+    private let ratePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let rateAccessory = NSTitlebarAccessoryViewController()
+    /// Auch die Obergrenze wird je Gegenstelle gemerkt: Unterwegs gewählt, gilt sie beim nächsten Verbinden wieder.
+    private let rateDefaultsKey: String
+    private var rateLimit: RateLimit
+    /// Messwerte des Hosts in der Titelleiste; eingeschaltet über den letzten Eintrag der Auswahl daneben.
+    private let statsLabel = NSTextField(labelWithString: "")
+    private let statsAccessory = NSTitlebarAccessoryViewController()
+    /// Gilt für alle Gegenstellen: Wer messen will, will es überall.
+    private static let statsDefaultsKey = "viewerShowsStats"
+    private var showsStats = UserDefaults.standard.bool(forKey: ViewerWindowController.statsDefaultsKey)
+    private var statsItem: NSMenuItem?
+    private var latestStats: StreamStats?
+    /// Adresse der Gegenstelle für das Protokoll, etwa «100.64.0.1:7444».
+    private var peerTag: String { String(rateDefaultsKey.dropFirst("viewerRateLimit.".count)) }
     /// Tasten für die Darstellung, die nicht an den Host gehen: ctrl-alt-cmd mit Pfeil hoch/runter.
     private static let zoomModifiers: NSEvent.ModifierFlags = [.control, .option, .command]
     private var shortcutFilter = ViewerShortcutFilter()
@@ -294,6 +310,9 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         self.reconnects = reconnects
         title = peerName.map { "RemoteViewer – \($0) (\(host):\(port))" } ?? "RemoteViewer – \(host):\(port)"
         zoomDefaultsKey = "viewerZoom.\(host):\(port)"
+        rateDefaultsKey = "viewerRateLimit.\(host):\(port)"
+        // Ohne gemerkten Wert liefert `integer` 0, also «unbegrenzt»; ein unbekannter Wert zählt ebenso.
+        rateLimit = RateLimit(rawValue: UInt8(clamping: UserDefaults.standard.integer(forKey: rateDefaultsKey))) ?? .unlimited
     }
 
     /// Öffnet das Fenster und baut die Verbindung auf. Ein zweiter Aufruf holt das Fenster nur nach vorn.
@@ -312,6 +331,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         window.contentView = videoView
         window.collectionBehavior.insert(.fullScreenPrimary)
         addZoomControl(to: window)
+        addRateControl(to: window)
+        // Zuletzt eingehängt steht am weitesten links: Die Zahlen sollen nicht zwischen den Auswahlen stehen.
+        addStatsLabel(to: window)
+        MeasurementLog.shared.setEnabled(showsStats)
         videoView.onViewportChange = { [weak self] in self?.syncZoomControl() }
         videoView.onZoomStep = { [weak self] larger in self?.stepZoom(larger: larger) }
         addDimView()
@@ -404,7 +427,12 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             deliver {
                 $0.attemptAnswered = true
                 $0.hostCapabilities = capabilities
+                // Ein älterer Host kennt keine Obergrenze: Dann gibt es nichts zu wählen.
+                $0.rateAccessory.isHidden = !capabilities.contains(.rateLimit)
             }
+        }
+        receiver.onStats = { stats in
+            deliver { $0.showStats(stats) }
         }
         receiver.onFileEvent = { event in
             deliver { $0.showTransfer(event) }
@@ -414,6 +442,8 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         }
         receiver.start()
         receiver.setClipboardActive(window?.isKeyWindow ?? false)
+        // Jede Verbindung beginnt am Host ohne Grenze; die gemerkte Wahl geht hinaus, sobald er sie ankündigt.
+        receiver.setRateLimit(rateLimit)
     }
 
     /// Die Verbindung – die erste oder ein Neuversuch – ist zu Ende: neu versuchen, aufgeben oder stehen bleiben.
@@ -422,6 +452,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         attemptTimeout = nil
         // Was an der Verbindung hing, ist weg; der Host hat beim Ende alles losgelassen.
         hideTransfer()
+        showStats(nil)
         hostCapabilities = nil
         pressedKeys = []
         shortcutFilter.reset()
@@ -511,6 +542,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             status += " | decoder failed: \(renderer.error.map { String(describing: $0) } ?? "unknown")"
         }
         if waitingForKeyframe { status += " | waiting for keyframe" }
+        // Was der Host im selben Augenblick misst, in dieselbe Zeile: So lässt sich ein Verlauf auswerten.
+        if let latestStats { status += " | host \(latestStats.summary) | limit \(rateLimit.maxBitRate / 1000)" }
+        // Sind mehrere Fenster offen, schreiben alle in dasselbe Protokoll: Die Gegenstelle gehört in die Zeile.
+        status += " | peer \(peerTag)"
         viewerLog(status)
     }
 
@@ -660,6 +695,93 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         accessory.view = zoomPopup
         accessory.layoutAttribute = .trailing
         window.addTitlebarAccessoryViewController(accessory)
+    }
+
+    private func addRateControl(to window: NSWindow) {
+        for limit in RateLimit.allCases {
+            ratePopup.addItem(withTitle: limit.label)
+        }
+        // Kein Eintrag der Auswahl, sondern ein Schalter: Er bleibt nie gewählt stehen.
+        ratePopup.menu?.addItem(.separator())
+        let item = NSMenuItem(title: localized("Show measurements"), action: nil, keyEquivalent: "")
+        item.state = showsStats ? .on : .off
+        ratePopup.menu?.addItem(item)
+        statsItem = item
+        ratePopup.selectItem(at: RateLimit.allCases.firstIndex(of: rateLimit) ?? 0)
+        ratePopup.controlSize = .small
+        ratePopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        ratePopup.toolTip = localized(
+            "Upper limit for the data rate of the picture. The other Mac stays below it even if the connection could carry more. Remembered per peer.")
+        // Der Fokus bleibt beim Bild, sonst gingen Tasten nicht mehr an den Host.
+        ratePopup.refusesFirstResponder = true
+        ratePopup.target = self
+        ratePopup.action = #selector(rateSelected(_:))
+        ratePopup.sizeToFit()
+        rateAccessory.view = ratePopup
+        rateAccessory.layoutAttribute = .trailing
+        rateAccessory.isHidden = true
+        window.addTitlebarAccessoryViewController(rateAccessory)
+    }
+
+    private func addStatsLabel(to window: NSWindow) {
+        statsLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+        statsLabel.textColor = .secondaryLabelColor
+        statsLabel.toolTip = localized(
+            "Measured by the other Mac: data rate of the picture it produced / data rate it is set to, pictures per second, how far this window lags behind. ⏸ means it is holding pictures back until the line has caught up.")
+        // Die Leiste richtet ihre Teile oben aus. Damit die Zeile auf der Höhe der Auswahlen sitzt, steckt sie
+        // mittig in einem Rahmen von deren Höhe.
+        statsLabel.translatesAutoresizingMaskIntoConstraints = false
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 10, height: ratePopup.frame.height))
+        holder.addSubview(statsLabel)
+        NSLayoutConstraint.activate([
+            statsLabel.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+            statsLabel.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+        ])
+        statsAccessory.view = holder
+        statsAccessory.layoutAttribute = .trailing
+        statsAccessory.isHidden = true
+        window.addTitlebarAccessoryViewController(statsAccessory)
+    }
+
+    /// Zeigt die jüngsten Messwerte; `nil` räumt die Anzeige ab (Verbindung weg).
+    private func showStats(_ stats: StreamStats?) {
+        latestStats = stats
+        guard showsStats, let stats else {
+            statsAccessory.isHidden = true
+            return
+        }
+        statsLabel.stringValue = stats.summary
+        // Breite nur ändern, wenn nötig: Sonst rutschen die Auswahlen daneben jede Sekunde.
+        let width = (statsLabel.intrinsicContentSize.width + 10).rounded(.up)
+        let holder = statsAccessory.view
+        if abs(holder.frame.width - width) > 0.5 {
+            holder.setFrameSize(NSSize(width: width, height: holder.frame.height))
+        }
+        statsAccessory.isHidden = false
+    }
+
+    private func toggleStats() {
+        showsStats.toggle()
+        UserDefaults.standard.set(showsStats, forKey: Self.statsDefaultsKey)
+        MeasurementLog.shared.setEnabled(showsStats)
+        statsItem?.state = showsStats ? .on : .off
+        showStats(latestStats)
+    }
+
+    @objc private func rateSelected(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        guard RateLimit.allCases.indices.contains(index) else {
+            // Der Schalter für die Messwerte: umschalten und die Auswahl auf die geltende Stufe zurückstellen.
+            sender.selectItem(at: RateLimit.allCases.firstIndex(of: rateLimit) ?? 0)
+            if sender.item(at: index) === statsItem { toggleStats() }
+            window?.makeFirstResponder(videoView)
+            return
+        }
+        rateLimit = RateLimit.allCases[index]
+        UserDefaults.standard.set(Int(rateLimit.rawValue), forKey: rateDefaultsKey)
+        receiver.setRateLimit(rateLimit)
+        viewerLog("Rate limit chosen: \(rateLimit.maxBitRate / 1000) kbit/s")
+        window?.makeFirstResponder(videoView)
     }
 
     @objc private func zoomSelected(_ sender: NSPopUpButton) {
@@ -851,4 +973,5 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
 
 func viewerLog(_ message: String) {
     FileHandle.standardError.write(Data("[viewer] \(message)\n".utf8))
+    MeasurementLog.shared.append(message)
 }

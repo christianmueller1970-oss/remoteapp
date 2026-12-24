@@ -40,6 +40,11 @@ public struct ViewerCapabilities: OptionSet, Sendable {
 
     /// Dieser Viewer teilt mit dem Host die Zwischenablage.
     public static let clipboard = ViewerCapabilities(rawValue: 1 << 0)
+    /// Dieser Viewer bestätigt den Empfang jedes Bildes (`FrameType.videoReceipt`). Der Host wartet dann nach
+    /// dem ersten Bild auf dessen Bestätigung, statt eine langsame Leitung gleich zu Beginn zu überfüllen.
+    public static let deliveryReport = ViewerCapabilities(rawValue: 1 << 1)
+    /// Dieser Viewer möchte Messwerte zum laufenden Bild (`FrameType.streamStats`).
+    public static let statistics = ViewerCapabilities(rawValue: 1 << 2)
 
     public init(decoding data: Data) { self.init(rawValue: data.first ?? 0) }
     public func encoded() -> Data { Data([rawValue]) }

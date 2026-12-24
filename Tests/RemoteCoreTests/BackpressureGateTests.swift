@@ -38,3 +38,26 @@ import Testing
     #expect(gate.offer(2) == 2)
     #expect(gate.didSend(bytes: 0) == nil)
 }
+
+@Test func heldGateKeepsTheNewestItemUntilReleased() {
+    var gate = BackpressureGate<Int>(limit: 100)
+    #expect(gate.setHeld(true) == nil)
+    #expect(gate.isBlocked)
+    #expect(gate.offer(1) == nil)
+    #expect(gate.offer(2) == nil)
+    // Freigeben liefert das neueste zurückgehaltene Element, genau einmal.
+    #expect(gate.setHeld(false) == 2)
+    #expect(gate.setHeld(false) == nil)
+    #expect(gate.offer(3) == 3)
+}
+
+@Test func releasingAHeldGateDoesNotBypassBackpressure() {
+    var gate = BackpressureGate<Int>(limit: 100)
+    gate.didQueue(bytes: 150)
+    _ = gate.setHeld(true)
+    #expect(gate.offer(1) == nil)
+    #expect(gate.setHeld(false) == nil)
+    #expect(gate.didSend(bytes: 150) == 1)
+    gate.reset()
+    #expect(!gate.isHeld)
+}
