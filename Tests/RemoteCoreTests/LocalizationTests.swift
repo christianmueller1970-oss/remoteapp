@@ -84,6 +84,16 @@ private enum Catalogs {
         "Sparsam",
         "Minimal",
         "Obergrenze für die Datenrate des Bildes. Der andere Mac bleibt darunter, auch wenn die Leitung mehr hergäbe. Wird je Gegenstelle gemerkt.",
+        // Tasten senden
+        "Tasten senden",
+        "Programm wechseln (⌘⇥)",
+        "Spotlight (⌘Leertaste)",
+        "Mission Control (⌃↑)",
+        "Schreibtisch links (⌃←)",
+        "Schreibtisch rechts (⌃→)",
+        "Schickt ein Kürzel an den anderen Mac, das dieser Mac sonst selbst abfängt. Was es dort bewirkt, hängt von den Tastaturkurzbefehlen des anderen Mac ab.",
+        // Unlesbare Einstellungen
+        "Die gespeicherten Gegenstellen liessen sich nicht lesen. Bitte unter «Pairing …» neu einrichten.",
         // Messwerte
         "Messwerte anzeigen",
         "Vom anderen Mac gemessen: erzeugte Datenrate des Bildes / gestellte Datenrate, Bilder pro Sekunde, Verzug dieses Fensters. ⏸ heisst, er hält Bilder zurück, bis die Leitung aufgeholt hat.",

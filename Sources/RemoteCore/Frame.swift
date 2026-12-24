@@ -40,6 +40,9 @@ public enum FrameType: UInt8, Sendable {
     /// Messwerte des Hosts zum laufenden Bild (`StreamStats`), einmal je Sekunde; Host → Viewer, nur an Viewer,
     /// die sie angekündigt haben. Dient allein der Anzeige.
     case streamStats = 17
+    /// Bitte um ein Schlüsselbild, ohne Inhalt; Viewer → Host, nur an Hosts, die es angekündigt haben. Der
+    /// Viewer schickt sie, wenn sein Decoder aus dem Tritt ist und ohne Schlüsselbild nichts mehr zeigen kann.
+    case keyframeRequest = 18
 }
 
 /// Das Lebenszeichen des Host.

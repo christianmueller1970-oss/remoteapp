@@ -82,6 +82,26 @@
         }
       }
     },
+    "Desktop to the left (⌃←)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibtisch links (⌃←)"
+          }
+        }
+      }
+    },
+    "Desktop to the right (⌃→)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibtisch rechts (⌃→)"
+          }
+        }
+      }
+    },
     "Display of the remote screen. Zoom: the visible area follows the mouse pointer at the edge. Also via ctrl-alt-cmd-arrow up/down or two-finger zoom; Option + scrolling pans.": {
       "localizations": {
         "de": {
@@ -152,6 +172,16 @@
         }
       }
     },
+    "Mission Control (⌃↑)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mission Control (⌃↑)"
+          }
+        }
+      }
+    },
     "Not enough free space on the other Mac for \"%@\".": {
       "localizations": {
         "de": {
@@ -168,6 +198,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erneut verbinden"
+          }
+        }
+      }
+    },
+    "Send keys": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasten senden"
           }
         }
       }
@@ -192,12 +232,42 @@
         }
       }
     },
+    "Sends a shortcut to the other Mac that this Mac would otherwise handle itself. What it does there depends on the keyboard shortcuts set on the other Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schickt ein Kürzel an den anderen Mac, das dieser Mac sonst selbst abfängt. Was es dort bewirkt, hängt von den Tastaturkurzbefehlen des anderen Mac ab."
+          }
+        }
+      }
+    },
     "Show measurements": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Messwerte anzeigen"
+          }
+        }
+      }
+    },
+    "Spotlight (⌘Space)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotlight (⌘Leertaste)"
+          }
+        }
+      }
+    },
+    "Switch app (⌘⇥)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programm wechseln (⌘⇥)"
           }
         }
       }

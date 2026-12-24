@@ -170,6 +170,10 @@ struct PairingView: View {
         guard let code = code(record) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(code, forType: .string)
+        // Als vertraulich kennzeichnen (Konvention von nspasteboard.org, wie es Passwort-Manager tun): Die
+        // gemeinsame Zwischenablage schickt den Schlüssel dann nicht an einen anderen Mac, und Verlaufs-Programme
+        // merken ihn sich nicht. Einfügen geht wie gewohnt.
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         show(String(localized: "Key of \"\(record.name)\" copied. After pasting on the other Mac, copy something else."), isError: false)
     }
 

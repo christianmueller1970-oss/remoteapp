@@ -246,7 +246,13 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
     private let videoView = VideoView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
     private var dimensions: CMVideoDimensions?
     private var waitingForKeyframe = false
+    /// Bremst die Bitten um ein Schlüsselbild, solange der Decoder wartet.
+    private var keyframeRequests = KeyframeRequestLimiter()
     private var pressedKeys: Set<UInt16> = []
+    /// Maustasten, die am Host gedrückt sind; bei Fokusverlust werden sie losgelassen.
+    private var heldButtons = HeldMouseButtons()
+    /// Kürzel, die macOS hier abfängt, auf Wunsch an den Host schicken.
+    private let shortcutPopup = NSPopUpButton(frame: .zero, pullsDown: true)
     private var keyMonitor: Any?
     private var statsTimer: Timer?
     private var ended = false
@@ -332,6 +338,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior.insert(.fullScreenPrimary)
         addZoomControl(to: window)
         addRateControl(to: window)
+        addShortcutControl(to: window)
         // Zuletzt eingehängt steht am weitesten links: Die Zahlen sollen nicht zwischen den Auswahlen stehen.
         addStatsLabel(to: window)
         MeasurementLog.shared.setEnabled(showsStats)
@@ -358,6 +365,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         videoView.onInput = { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, !self.interrupted else { return }
+                guard self.heldButtons.shouldSend(event) else { return }
                 self.receiver.send(event)
             }
         }
@@ -455,6 +463,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         showStats(nil)
         hostCapabilities = nil
         pressedKeys = []
+        heldButtons.reset()
         shortcutFilter.reset()
         viewerLog(reason)
         switch reconnects ? policy.connectionEnded(end, at: .now) : .stop {
@@ -723,6 +732,47 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
         window.addTitlebarAccessoryViewController(rateAccessory)
     }
 
+    private static func label(for shortcut: RemoteShortcut) -> String {
+        switch shortcut {
+        case .appSwitcher: localized("Switch app (⌘⇥)")
+        case .spotlight: localized("Spotlight (⌘Space)")
+        case .missionControl: localized("Mission Control (⌃↑)")
+        case .desktopLeft: localized("Desktop to the left (⌃←)")
+        case .desktopRight: localized("Desktop to the right (⌃→)")
+        }
+    }
+
+    private func addShortcutControl(to window: NSWindow) {
+        // Bei einem Aufklappmenü ist der erste Eintrag die Beschriftung des Knopfs.
+        shortcutPopup.addItem(withTitle: localized("Send keys"))
+        for shortcut in RemoteShortcut.allCases {
+            shortcutPopup.addItem(withTitle: Self.label(for: shortcut))
+        }
+        shortcutPopup.controlSize = .small
+        shortcutPopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        shortcutPopup.toolTip = localized(
+            "Sends a shortcut to the other Mac that this Mac would otherwise handle itself. What it does there depends on the keyboard shortcuts set on the other Mac.")
+        shortcutPopup.refusesFirstResponder = true
+        shortcutPopup.target = self
+        shortcutPopup.action = #selector(shortcutSelected(_:))
+        shortcutPopup.sizeToFit()
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = shortcutPopup
+        accessory.layoutAttribute = .trailing
+        window.addTitlebarAccessoryViewController(accessory)
+    }
+
+    @objc private func shortcutSelected(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem - 1
+        window?.makeFirstResponder(videoView)
+        guard RemoteShortcut.allCases.indices.contains(index), !interrupted, !ended else { return }
+        let shortcut = RemoteShortcut.allCases[index]
+        for event in shortcut.events {
+            receiver.send(event)
+        }
+        viewerLog("Shortcut sent: \(shortcut)")
+    }
+
     private func addStatsLabel(to window: NSWindow) {
         statsLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         statsLabel.textColor = .secondaryLabelColor
@@ -894,6 +944,10 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             receiver.send(.key(keyCode: keyCode, isDown: false, modifierFlags: 0))
         }
         pressedKeys = []
+        // Auch Maustasten: Sonst zöge der Host weiter, wenn der Fokus mitten im Ziehen verloren geht.
+        for event in heldButtons.releaseAll() {
+            receiver.send(event)
+        }
         shortcutFilter.reset()
     }
 
@@ -929,6 +983,7 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
             flushBeforeNextPicture = false
             videoView.displayLayer.sampleBufferRenderer.flush()
             waitingForKeyframe = false
+            keyframeRequests.reset()
             lastRendererError = nil
         }
         noticeState.pictureStarted()
@@ -952,13 +1007,21 @@ public final class ViewerWindowController: NSObject, NSWindowDelegate {
                 lastRendererError = description
                 viewerLog("Decoder reports an error: \(description)")
             }
-            // Ohne Rückkanal lässt sich noch kein Keyframe anfordern: leeren und auf den nächsten warten.
+            // Leeren und auf das nächste Schlüsselbild warten.
             renderer.flush()
             waitingForKeyframe = true
         }
         if waitingForKeyframe {
-            guard isKeyframe else { return }
+            guard isKeyframe else {
+                // Von selbst käme es erst nach Minuten: den Host darum bitten, und wieder, falls es ausbleibt.
+                if keyframeRequests.allow(at: ProcessInfo.processInfo.systemUptime) {
+                    receiver.requestKeyframe()
+                    viewerLog("Asked the host for a keyframe")
+                }
+                return
+            }
             waitingForKeyframe = false
+            keyframeRequests.reset()
         }
         renderer.enqueue(sampleBuffer)
         enqueuedFrames += 1

@@ -10,6 +10,8 @@ struct AppSettings {
     private let loadsPreReleasesKey = "loadsPreReleases"
     private let peerDirectoryKey = "peerDirectory"
     private let peerForAddressKey = "peerForAddress"
+    private let peerDirectoryDamagedKey = "peerDirectoryWasDamaged"
+    private let peerDirectoryBackupKey = "peerDirectory.damaged"
 
     /// Beim allerersten Start aus: Der Mac wird erst fernsteuerbar, wenn es bewusst eingeschaltet wurde.
     var hostEnabled: Bool {
@@ -32,6 +34,21 @@ struct AppSettings {
         nonmutating set {
             defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: peerDirectoryKey)
         }
+    }
+
+    /// Das gespeicherte Verzeichnis, wie es abgelegt ist; `nil`, solange nie etwas gespeichert wurde.
+    var storedPeerDirectory: Data? { defaults.data(forKey: peerDirectoryKey) }
+
+    /// Es gab einmal ein unlesbares Verzeichnis. Seither wird der Schlüssel aus der Zeit mit einem einzigen
+    /// gemeinsamen Schlüssel nicht mehr von selbst übernommen (er bekäme sonst wieder alle Rechte).
+    var peerDirectoryWasDamaged: Bool {
+        get { defaults.bool(forKey: peerDirectoryDamagedKey) }
+        nonmutating set { defaults.set(newValue, forKey: peerDirectoryDamagedKey) }
+    }
+
+    /// Legt das unlesbare Verzeichnis zur Seite, damit es nicht verloren geht, wenn das neue gespeichert wird.
+    func keepDamagedPeerDirectory(_ data: Data) {
+        defaults.set(data, forKey: peerDirectoryBackupKey)
     }
 
     /// Mit welcher Gegenstelle (Schlüssel-Kennung) zuletzt zu einer Adresse verbunden wurde.

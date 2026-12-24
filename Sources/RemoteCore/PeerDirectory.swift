@@ -68,6 +68,42 @@ public struct PeerDirectory: Codable, Equatable, Sendable {
         ])
     }
 
+    /// Was beim Start aus den gespeicherten Einstellungen wird.
+    public struct Startup: Equatable, Sendable {
+        public var directory: PeerDirectory
+        /// Das Verzeichnis hat sich gegenüber dem Gespeicherten geändert und soll gesichert werden.
+        public var needsSave: Bool
+        /// Gespeichert war etwas, aber es liess sich nicht lesen. Das Verzeichnis ist dann leer.
+        public var isDamaged: Bool
+    }
+
+    /// Liest das gespeicherte Verzeichnis und übernimmt, wo vorgesehen, den Schlüssel aus der Zeit mit einem
+    /// einzigen gemeinsamen Schlüssel.
+    ///
+    /// Unlesbar Gespeichertes ist **keine** Ersteinrichtung: Sonst bekäme der alte Schlüssel wieder das Recht,
+    /// diesen Mac ohne Rückfrage zu steuern, auch wenn es ihm inzwischen entzogen war. Das Verzeichnis beginnt
+    /// dann leer – niemand darf steuern, bis die Gegenstellen neu eingerichtet sind.
+    ///
+    /// - Parameters:
+    ///   - stored: die gespeicherten Daten, `nil`, wenn nie etwas gespeichert wurde.
+    ///   - legacyTakeoverBlocked: Es gab schon einmal ein unlesbares Verzeichnis; der alte Schlüssel wird nie
+    ///     mehr von selbst übernommen.
+    ///   - hasLegacyKey: wird nur gefragt, wenn eine Übernahme in Frage kommt (Zugriff auf den Schlüsselbund).
+    public static func startup(stored: Data?, legacyTakeoverBlocked: Bool, hasLegacyKey: () -> Bool) -> Startup {
+        var directory = PeerDirectory()
+        if let stored {
+            guard let decoded = try? JSONDecoder().decode(PeerDirectory.self, from: stored) else {
+                return Startup(directory: PeerDirectory(), needsSave: false, isDamaged: true)
+            }
+            directory = decoded
+        }
+        guard !legacyTakeoverBlocked, directory.record(id: PairingTransport.legacyIdentity) == nil, hasLegacyKey() else {
+            return Startup(directory: directory, needsSave: false, isDamaged: false)
+        }
+        initial(hasLegacyKey: true).records.forEach { directory.add($0) }
+        return Startup(directory: directory, needsSave: true, isDamaged: false)
+    }
+
     public func record(id: String) -> PeerRecord? {
         records.first { $0.id == id }
     }

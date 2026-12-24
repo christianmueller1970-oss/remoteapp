@@ -15,6 +15,7 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - Start at login, automatic updates (Sparkle)
 - The viewer reconnects on its own after a network outage: the last picture stays dimmed, it retries for one minute, then the window offers "Reconnect". An outage is only detected if the controlled Mac knows this feature too
 - The controlled Mac adapts bit rate and frame rate to the connection on its own, so the picture does not lag behind over tethering or weak Wi-Fi. In addition, the viewer window offers an upper limit for the data rate: "Unlimited" (up to 10 Mbit/s), "Economical" (up to 3 Mbit/s) or "Minimal" (up to 1 Mbit/s), remembered per peer. The values are averages; single seconds can exceed them. The controlled Mac adapts most precisely when both Macs run this version
+- Shortcuts your own Mac would intercept (switch app, Spotlight, Mission Control, switch desktop) can be sent to the controlled Mac via "Send keys" in the viewer window
 - Clear hints in the viewer and in the connect window when something is missing (confirmation on the host, Tailscale not connected)
 - The host waits for Tailscale and starts on its own, for example after the Mac restarts
 - Interface in English and German, following the system language of the Mac

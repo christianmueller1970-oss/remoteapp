@@ -106,6 +106,8 @@ public struct HostCapabilities: OptionSet, Sendable {
     public static let deliveryReport = HostCapabilities(rawValue: 1 << 4)
     /// Dieser Host schickt auf Wunsch Messwerte zum laufenden Bild (`FrameType.streamStats`).
     public static let statistics = HostCapabilities(rawValue: 1 << 5)
+    /// Dieser Host schickt auf Bitte des Viewers ein Schlüsselbild (`FrameType.keyframeRequest`).
+    public static let keyframeRequest = HostCapabilities(rawValue: 1 << 6)
 
     public init(decoding data: Data) { self.init(rawValue: data.first ?? 0) }
     public func encoded() -> Data { Data([rawValue]) }

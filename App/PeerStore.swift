@@ -9,15 +9,27 @@ final class PeerStore {
     /// Wird nach jeder Änderung aufgerufen (ein laufender Host muss die Schlüssel neu laden).
     var onChange: (() -> Void)?
 
+    /// Die gespeicherten Gegenstellen liessen sich beim Start nicht lesen; das Verzeichnis ist leer. Bleibt
+    /// stehen, bis wieder eine Gegenstelle eingerichtet ist.
+    private(set) var loadProblem = false
+
     init() {
-        var loaded = settings.peerDirectory ?? PeerDirectory()
         // Übernahme: Der Schlüssel aus der Zeit mit genau einem gemeinsamen Schlüssel wird zur ersten Gegenstelle.
         // Er bleibt an seinem Platz im Schlüsselbund. Ist er nicht lesbar, wird beim nächsten Start erneut geprüft.
-        if loaded.record(id: PairingTransport.legacyIdentity) == nil, (try? PairingKeyStore.load()) != nil {
-            PeerDirectory.initial(hasLegacyKey: true).records.forEach { loaded.add($0) }
-            settings.peerDirectory = loaded
+        let stored = settings.storedPeerDirectory
+        let startup = PeerDirectory.startup(
+            stored: stored, legacyTakeoverBlocked: settings.peerDirectoryWasDamaged,
+            hasLegacyKey: { (try? PairingKeyStore.load()) != nil })
+        directory = startup.directory
+        if startup.isDamaged, let stored {
+            // Nichts überschreiben: Das Unlesbare bleibt zur Seite gelegt, und bis zur nächsten Änderung auch
+            // an seinem Platz – so meldet sich der Fehler bei jedem Start, bis neu eingerichtet ist.
+            settings.keepDamagedPeerDirectory(stored)
+            settings.peerDirectoryWasDamaged = true
+            loadProblem = true
+        } else if startup.needsSave {
+            settings.peerDirectory = directory
         }
-        directory = loaded
     }
 
     var records: [PeerRecord] { directory.records }
@@ -86,6 +98,7 @@ final class PeerStore {
     private func save(_ change: (inout PeerDirectory) -> Void) {
         change(&directory)
         settings.peerDirectory = directory
+        loadProblem = false
         onChange?()
     }
 }

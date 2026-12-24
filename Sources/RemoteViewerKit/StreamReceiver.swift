@@ -164,6 +164,17 @@ public final class StreamReceiver: @unchecked Sendable {
         }
     }
 
+    /// Bittet den Host um ein Schlüsselbild, weil der Decoder ohne eines nichts mehr zeigen kann. Ältere Hosts
+    /// bekommen den Rahmen nie; dort bleibt nur das Warten.
+    public func requestKeyframe() {
+        queue.async {
+            guard self.streamStarted, !self.ended, self.capabilities.contains(.keyframeRequest) else { return }
+            self.connection.send(
+                content: Frame(type: .keyframeRequest, payload: Data()).encoded(),
+                completion: .contentProcessed { _ in })
+        }
+    }
+
     /// Wählt die Obergrenze für die Datenrate des Bildes. Ältere Hosts bekommen den Rahmen nie.
     public func setRateLimit(_ limit: RateLimit) {
         queue.async {
@@ -365,7 +376,7 @@ public final class StreamReceiver: @unchecked Sendable {
         case .streamStats:
             // Unlesbare Messwerte übergehen.
             if let values = StreamStats(decoding: frame.payload) { onStats?(values) }
-        case .rateLimit, .videoReceipt:
+        case .rateLimit, .videoReceipt, .keyframeRequest:
             break  // Laufen nur Viewer → Host.
         case .input, .peerProof, .fileStart, .fileChunk, .fileEnd, .fileCancel, .viewerCapabilities:
             break  // Laufen nur Viewer → Host.

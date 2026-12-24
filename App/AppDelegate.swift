@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let warning = host.warning {
             menu.addItem(disabled("⚠︎ \(warning)"))
         }
+        if peers.loadProblem {
+            menu.addItem(disabled("⚠︎ " + String(localized: "The saved peers could not be read. Set them up again under \"Pairing …\".")))
+        }
         if let file = host.lastReceivedFile {
             menu.addItem(item(String(localized: "Received: \(file)"), #selector(showReceivedFile)))
         }

@@ -57,6 +57,8 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var gate = BackpressureGate<PendingImage>(
         limit: RateController(ceiling: HostSession.defaultBitRate).backlogLimit)
     private var needsKeyframe = true
+    /// Bremst Bitten des Viewers um ein Schlüsselbild.
+    private var keyframeRequests = KeyframeRequestLimiter()
     /// `connection` ist immer der bestätigte Viewer; Verbindungen im Handshake warten hier.
     private var slot = ViewerSlot<ObjectIdentifier>(maxPending: 4)
     private var pendingConnections: [ObjectIdentifier: NWConnection] = [:]
@@ -428,7 +430,7 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         if directory != nil {
             fileQueue.async { sink.removeLeftovers() }
         }
-        var capabilities: HostCapabilities = [.heartbeat, .rateLimit, .deliveryReport, .statistics]
+        var capabilities: HostCapabilities = [.heartbeat, .rateLimit, .deliveryReport, .statistics, .keyframeRequest]
         if directory != nil { capabilities.insert(.fileTransfer) }
         if clipboardAllowed { capabilities.insert(.clipboard) }
         viewer.send(
@@ -543,6 +545,12 @@ public final class HostSession: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                             }
                         case .fileStart, .fileChunk, .fileEnd, .fileCancel:
                             self.receiveFile(frame, from: connection)
+                        case .keyframeRequest:
+                            // Der Decoder des Viewers ist aus dem Tritt: Das nächste Bild wird ein Schlüsselbild.
+                            if self.keyframeRequests.allow(at: Self.now()) {
+                                self.needsKeyframe = true
+                                self.log("Viewer asked for a keyframe")
+                            }
                         case .viewerCapabilities:
                             self.viewerAnnounced(ViewerCapabilities(decoding: frame.payload), viewer: connection)
                         case .clipboard:

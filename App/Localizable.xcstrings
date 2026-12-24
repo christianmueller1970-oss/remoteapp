@@ -792,6 +792,16 @@
         }
       }
     },
+    "The saved peers could not be read. Set them up again under \"Pairing …\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die gespeicherten Gegenstellen liessen sich nicht lesen. Bitte unter «Pairing …» neu einrichten."
+          }
+        }
+      }
+    },
     "There is no key for \"%@\" in the keychain.": {
       "localizations": {
         "de": {
