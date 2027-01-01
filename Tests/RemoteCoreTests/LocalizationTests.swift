@@ -94,6 +94,19 @@ private enum Catalogs {
         "Schickt ein Kürzel an den anderen Mac, das dieser Mac sonst selbst abfängt. Was es dort bewirkt, hängt von den Tastaturkurzbefehlen des anderen Mac ab.",
         // Unlesbare Einstellungen
         "Die gespeicherten Gegenstellen liessen sich nicht lesen. Bitte unter «Pairing …» neu einrichten.",
+        // Host wach halten
+        "Diesen Mac am Netzteil wach halten",
+        "Verhindert den Ruhezustand, solange der Host aktiv ist, damit dieser Mac erreichbar bleibt. Der Bildschirm darf trotzdem ausgehen. Ein zugeklapptes MacBook schläft weiterhin ein.",
+        // Aufgefrischtes Menü
+        "Dieser Mac",
+        "Einstellungen",
+        "Host aus",
+        "Dieser Mac ist nicht fernsteuerbar",
+        "Host bereit",
+        "Lauscht auf %@",
+        "Wird gesteuert von %@",
+        "Host wartet",
+        "Host-Fehler",
         // Messwerte
         "Messwerte anzeigen",
         "Vom anderen Mac gemessen: erzeugte Datenrate des Bildes / gestellte Datenrate, Bilder pro Sekunde, Verzug dieses Fensters. ⏸ heisst, er hält Bilder zurück, bis die Leitung aufgeholt hat.",

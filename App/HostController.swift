@@ -15,6 +15,15 @@ final class HostController {
         case failed(String)
 
         var isOn: Bool { self != .off }
+
+        /// Was der Zustand für das Wachhalten des Mac bedeutet.
+        var keepAwakePhase: KeepAwake.HostPhase {
+            switch self {
+            case .off: .off
+            case .failed: .failed
+            case .starting, .listening, .viewerConnected, .waiting: .running
+            }
+        }
     }
 
     private(set) var state: State = .off {
@@ -27,6 +36,8 @@ final class HostController {
     var onChange: (() -> Void)?
     /// Eine Gegenstelle verlangt eine Bestätigung am Mac.
     var onConfirmation: ((HostConfirmation) -> Void)?
+    /// Ein Viewer ist zugelassen und bekommt gleich das Bild.
+    var onViewerConnected: (() -> Void)?
 
     private let peers: PeerStore
     private var session: HostSession?
@@ -165,6 +176,7 @@ final class HostController {
         case .viewerConnected(let endpoint, let peer):
             warning = nil
             state = .viewerConnected(endpoint: endpoint, peer: peer, address: address)
+            onViewerConnected?()
         case .confirmationRequested(let request):
             if let onConfirmation {
                 onConfirmation(request)

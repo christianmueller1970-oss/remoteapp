@@ -6,6 +6,7 @@ import RemoteCore
 struct AppSettings {
     private let defaults = UserDefaults.standard
     private let hostEnabledKey = "hostEnabled"
+    private let keepsHostAwakeKey = "keepsHostAwake"
     private let recentPeersKey = "recentPeers"
     private let loadsPreReleasesKey = "loadsPreReleases"
     private let peerDirectoryKey = "peerDirectory"
@@ -17,6 +18,13 @@ struct AppSettings {
     var hostEnabled: Bool {
         get { defaults.bool(forKey: hostEnabledKey) }
         nonmutating set { defaults.set(newValue, forKey: hostEnabledKey) }
+    }
+
+    /// Den Mac am Netzteil wach halten, solange der Host läuft. Standard aus: Dass ein Mac nicht mehr
+    /// einschläft, soll bewusst eingeschaltet werden.
+    var keepsHostAwake: Bool {
+        get { defaults.bool(forKey: keepsHostAwakeKey) }
+        nonmutating set { defaults.set(newValue, forKey: keepsHostAwakeKey) }
     }
 
     /// Auch Vorabversionen laden. Standard aus: Nur ein Mac, auf dem das bewusst eingeschaltet wurde,

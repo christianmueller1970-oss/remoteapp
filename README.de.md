@@ -21,12 +21,14 @@ Schlanke Fernsteuerung von Mac zu Mac über [Tailscale](https://tailscale.com): 
 - Systemkürzel, die der eigene Mac abfängt (Programm wechseln, Spotlight, Mission Control, Schreibtisch wechseln), lassen sich über «Tasten senden» im Viewer-Fenster an den gesteuerten Mac schicken
 - Klare Hinweise im Viewer und im Verbinden-Fenster, wenn etwas fehlt (Bestätigung am Host, Tailscale nicht verbunden)
 - Der Host wartet auf Tailscale und startet von selbst, etwa nach einem Neustart des Mac
+- Auf Wunsch bleibt der gesteuerte Mac wach: Mit «Diesen Mac am Netzteil wach halten» im Menü geht er nicht in den Ruhezustand, solange «Host aktiv» eingeschaltet ist und das Netzteil angeschlossen ist. Der Bildschirm darf trotzdem ausgehen und geht an, sobald sich ein Viewer verbindet. Standardmässig aus. Ein zugeklapptes MacBook ohne externen Bildschirm schläft weiterhin ein, ebenso ein Mac, den man von Hand in den Ruhezustand schickt
 
 ## Was sie nicht kann
 
 - Keine Verbindung ohne Tailscale, kein Relay-Server, nichts über das offene Internet
 - Nur ein Viewer gleichzeitig pro Host
 - Kein Zugriff auf den Anmelde- oder Sperrbildschirm
+- Ein schlafender Mac lässt sich nicht aus der Ferne wecken
 - Keine Dateiübertragung vom gesteuerten Mac zurück, keine Ordner, kein Ton; die gemeinsame Zwischenablage überträgt nur reinen Text, keine Bilder und keine Formatierung
 - Eine unterbrochene Dateiübertragung wird nach dem Wiederverbinden nicht fortgesetzt; sie muss neu gestartet werden
 - Nur macOS, keine anderen Systeme

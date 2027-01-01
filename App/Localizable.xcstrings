@@ -152,12 +152,12 @@
         }
       }
     },
-    "Controlled by %@ (%@)": {
+    "Controlled by %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wird gesteuert von %@ (%@)"
+            "value": "Wird gesteuert von %@"
           }
         }
       }
@@ -302,22 +302,32 @@
         }
       }
     },
-    "Host listening on %@": {
+    "Host error": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Host lauscht auf %@"
+            "value": "Host-Fehler"
           }
         }
       }
     },
-    "Host off – this Mac cannot be controlled remotely": {
+    "Host off": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Host aus – dieser Mac ist nicht fernsteuerbar"
+            "value": "Host aus"
+          }
+        }
+      }
+    },
+    "Host ready": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host bereit"
           }
         }
       }
@@ -328,6 +338,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Host startet …"
+          }
+        }
+      }
+    },
+    "Host waiting": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host wartet"
           }
         }
       }
@@ -368,6 +388,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Update %@ wird installiert …"
+          }
+        }
+      }
+    },
+    "Keep this Mac awake on power adapter": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Mac am Netzteil wach halten"
           }
         }
       }
@@ -418,6 +448,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lauschen fehlgeschlagen (%@) – neuer Versuch folgt von selbst"
+          }
+        }
+      }
+    },
+    "Listening on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lauscht auf %@"
           }
         }
       }
@@ -582,6 +622,16 @@
         }
       }
     },
+    "Prevents sleep while the host is active, so this Mac stays reachable. The display may still turn off. Closing the lid still puts a MacBook to sleep.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verhindert den Ruhezustand, solange der Host aktiv ist, damit dieser Mac erreichbar bleibt. Der Bildschirm darf trotzdem ausgehen. Ein zugeklapptes MacBook schläft weiterhin ein."
+          }
+        }
+      }
+    },
     "Quit RemoteApp": {
       "localizations": {
         "de": {
@@ -712,6 +762,16 @@
         }
       }
     },
+    "Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen"
+          }
+        }
+      }
+    },
     "Share the clipboard with this peer": {
       "localizations": {
         "de": {
@@ -818,6 +878,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Für diese Gegenstelle liegt kein Schlüssel vor – unter «Pairing …» anlegen oder übernehmen."
+          }
+        }
+      }
+    },
+    "This Mac": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac"
+          }
+        }
+      }
+    },
+    "This Mac cannot be controlled remotely": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac ist nicht fernsteuerbar"
           }
         }
       }

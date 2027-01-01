@@ -18,6 +18,7 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - Shortcuts your own Mac would intercept (switch app, Spotlight, Mission Control, switch desktop) can be sent to the controlled Mac via "Send keys" in the viewer window
 - Clear hints in the viewer and in the connect window when something is missing (confirmation on the host, Tailscale not connected)
 - The host waits for Tailscale and starts on its own, for example after the Mac restarts
+- If you want, the controlled Mac stays awake: with "Keep this Mac awake on power adapter" in the menu it does not go to sleep while "Host active" is on and the power adapter is connected. The display may still turn off and turns on as soon as a viewer connects. Off by default. A MacBook with its lid closed and no external display still goes to sleep, and so does a Mac you put to sleep by hand
 - Interface in English and German, following the system language of the Mac
 - Send files to the controlled Mac by dragging them onto the viewer window – only if that Mac has allowed it for this peer
 - Shared clipboard for plain text in both directions while the viewer window is active – only if both Macs have turned it on for each other
@@ -27,6 +28,7 @@ Lightweight remote control from Mac to Mac over [Tailscale](https://tailscale.co
 - No connection without Tailscale, no relay server, nothing over the open internet
 - Only one viewer per host at a time
 - No access to the login or lock screen
+- A sleeping Mac cannot be woken remotely
 - No file transfer from the controlled Mac back, no folders, no audio; the shared clipboard carries plain text only, no images or formatting
 - An interrupted file transfer is not resumed after reconnecting; it has to be started again
 - macOS only, no other systems

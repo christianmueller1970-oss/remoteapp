@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let settings = AppSettings()
     private let peers = PeerStore()
     private lazy var host = HostController(peers: peers)
+    private lazy var power = PowerKeeper(enabled: settings.keepsHostAwake)
     private var loginItemError: String?
     private let updates = UpdateController()
     private var statusItem: NSStatusItem?
@@ -28,7 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         host.onChange = { [weak self] in
             self?.updateIcon()
             self?.reportRemoteSessionState()
+            self?.updateKeepAwake()
         }
+        host.onViewerConnected = { [weak self] in self?.power.wakeDisplay() }
         host.onConfirmation = { [weak self] request in self?.confirm(request) }
         peers.onChange = { [weak self] in self?.host.peersChanged() }
         if settings.hostEnabled {
@@ -93,90 +96,150 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        menu.addItem(disabled(statusText))
+        menu.addItem(.sectionHeader(title: String(localized: "This Mac")))
+        menu.addItem(statusLine())
         if let warning = host.warning {
-            menu.addItem(disabled("⚠︎ \(warning)"))
+            menu.addItem(warningLine(warning))
         }
         if peers.loadProblem {
-            menu.addItem(disabled("⚠︎ " + String(localized: "The saved peers could not be read. Set them up again under \"Pairing …\".")))
+            menu.addItem(warningLine(String(localized: "The saved peers could not be read. Set them up again under \"Pairing …\".")))
         }
         if let file = host.lastReceivedFile {
-            menu.addItem(item(String(localized: "Received: \(file)"), #selector(showReceivedFile)))
+            menu.addItem(item(String(localized: "Received: \(file)"), #selector(showReceivedFile), symbol: "arrow.down.doc"))
         }
-        let toggle = item(String(localized: "Host active"), #selector(toggleHost))
+        let toggle = item(String(localized: "Host active"), #selector(toggleHost), symbol: "display")
         toggle.state = host.state.isOn ? .on : .off
         menu.addItem(toggle)
 
-        // Fehlende Rechte nur zeigen, wenn die Host-Rolle sie auch braucht.
+        // Wachhalten und fehlende Rechte nur zeigen, wenn die Host-Rolle sie auch braucht.
         if host.state.isOn {
+            let keepAwake = item(
+                String(localized: "Keep this Mac awake on power adapter"), #selector(toggleKeepAwake), symbol: "powerplug")
+            keepAwake.state = settings.keepsHostAwake ? .on : .off
+            keepAwake.toolTip = String(localized: "Prevents sleep while the host is active, so this Mac stays reachable. The display may still turn off. Closing the lid still puts a MacBook to sleep.")
+            menu.addItem(keepAwake)
             if !HostPermissions.hasScreenCaptureAccess() {
-                menu.addItem(item(String(localized: "Grant \"Screen Recording\" permission …"), #selector(openScreenCaptureSettings)))
+                menu.addItem(item(
+                    String(localized: "Grant \"Screen Recording\" permission …"), #selector(openScreenCaptureSettings),
+                    symbol: "lock.shield"))
             }
             if !HostPermissions.isAccessibilityTrusted(prompt: false) {
-                menu.addItem(item(String(localized: "Grant \"Accessibility\" permission …"), #selector(openAccessibilitySettings)))
+                menu.addItem(item(
+                    String(localized: "Grant \"Accessibility\" permission …"), #selector(openAccessibilitySettings),
+                    symbol: "lock.shield"))
             }
         }
 
-        menu.addItem(.separator())
-        menu.addItem(item(String(localized: "Connect to …"), #selector(showConnectWindow), key: "n"))
+        menu.addItem(.sectionHeader(title: String(localized: "Connect")))
+        menu.addItem(item(
+            String(localized: "Connect to …"), #selector(showConnectWindow),
+            symbol: "rectangle.connected.to.line.below", key: "n"))
         for peer in settings.recentPeers.peers {
-            let recent = item(peer.displayText, #selector(connectToRecent(_:)))
+            let recent = item(peer.displayText, #selector(connectToRecent(_:)), symbol: "desktopcomputer")
             recent.representedObject = peer.displayText
-            recent.indentationLevel = 1
             menu.addItem(recent)
         }
 
+        menu.addItem(.sectionHeader(title: "RemoteApp"))
+        menu.addItem(item(String(localized: "Pairing …"), #selector(showPairingWindow), symbol: "key"))
+        if updates.availability == .ready {
+            // Ein wartendes Update gehört ins Hauptmenü, nicht ins Untermenü: Es erklärt, warum noch nichts passiert.
+            if let status = updates.statusText {
+                menu.addItem(disabled(status))
+            }
+            if updates.hasPendingUpdate {
+                menu.addItem(item(String(localized: "Install update now"), #selector(installUpdateNow), symbol: "arrow.down.circle"))
+            } else if updates.canCheck {
+                menu.addItem(item(
+                    String(localized: "Check for updates …"), #selector(checkForUpdates), symbol: "arrow.triangle.2.circlepath"))
+            } else {
+                menu.addItem(disabled(String(localized: "Check for updates …"), symbol: "arrow.triangle.2.circlepath"))
+            }
+        }
+        if let loginItemError {
+            menu.addItem(warningLine(loginItemError))
+        }
+        let settingsItem = NSMenuItem(title: String(localized: "Settings"), action: nil, keyEquivalent: "")
+        settingsItem.image = symbol("gearshape")
+        settingsItem.submenu = makeSettingsMenu()
+        menu.addItem(settingsItem)
+
         menu.addItem(.separator())
-        menu.addItem(item(String(localized: "Pairing …"), #selector(showPairingWindow)))
+        menu.addItem(item(String(localized: "Quit RemoteApp"), #selector(quit), symbol: "power", key: "q"))
+    }
+
+    /// Selten gebrauchte Schalter und die Versionsangabe, damit das Hauptmenü kurz bleibt.
+    private func makeSettingsMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "Settings"))
         let loginItem = item(String(localized: "Start at login"), #selector(toggleLoginItem))
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(loginItem)
-        if let loginItemError {
-            menu.addItem(disabled("⚠︎ \(loginItemError)"))
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(disabled(updates.versionText))
-        if let status = updates.statusText {
-            menu.addItem(disabled(status))
-        }
         if updates.availability == .ready {
-            if updates.hasPendingUpdate {
-                menu.addItem(item(String(localized: "Install update now"), #selector(installUpdateNow)))
-            } else if updates.canCheck {
-                menu.addItem(item(String(localized: "Check for updates …"), #selector(checkForUpdates)))
-            } else {
-                menu.addItem(disabled(String(localized: "Check for updates …")))
-            }
             let preReleases = item(String(localized: "Load pre-release versions"), #selector(togglePreReleases))
             preReleases.state = updates.loadsPreReleases ? .on : .off
             menu.addItem(preReleases)
         }
-
         menu.addItem(.separator())
-        menu.addItem(item(String(localized: "Quit RemoteApp"), #selector(quit), key: "q"))
-    }
-
-    private var statusText: String {
-        switch host.state {
-        case .off: String(localized: "Host off – this Mac cannot be controlled remotely")
-        case .starting: String(localized: "Host starting …")
-        case .listening(let address): String(localized: "Host listening on \(address)")
-        case .viewerConnected(let endpoint, let peer, _): String(localized: "Controlled by \(peer ?? String(localized: "an unknown peer")) (\(endpoint))")
-        case .waiting(let reason): reason
-        case .failed(let reason): reason
+        menu.addItem(disabled(updates.versionText))
+        if updates.availability != .ready, let status = updates.statusText {
+            menu.addItem(disabled(status))
         }
+        return menu
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+    /// Zustand des Hosts: farbiger Punkt, Kurztext und darunter die Einzelheit (Adresse, Gegenstelle oder Grund).
+    private func statusLine() -> NSMenuItem {
+        let title: String
+        let detail: String?
+        let color: NSColor
+        switch host.state {
+        case .off:
+            (title, detail, color) = (
+                String(localized: "Host off"), String(localized: "This Mac cannot be controlled remotely"), .systemGray)
+        case .starting:
+            (title, detail, color) = (String(localized: "Host starting …"), nil, .systemOrange)
+        case .listening(let address):
+            (title, detail, color) = (String(localized: "Host ready"), String(localized: "Listening on \(address)"), .systemGreen)
+        case .viewerConnected(let endpoint, let peer, _):
+            (title, detail, color) = (
+                String(localized: "Controlled by \(peer ?? String(localized: "an unknown peer"))"), endpoint, .systemBlue)
+        case .waiting(let reason):
+            (title, detail, color) = (String(localized: "Host waiting"), reason, .systemOrange)
+        case .failed(let reason):
+            (title, detail, color) = (String(localized: "Host error"), reason, .systemRed)
+        }
+        let line = disabled(title)
+        line.subtitle = detail
+        line.image = symbol("circle.fill", color: color, scale: .small)
+        return line
+    }
+
+    private func warningLine(_ text: String) -> NSMenuItem {
+        let line = disabled(text)
+        line.image = symbol("exclamationmark.triangle.fill", color: .systemYellow)
+        return line
+    }
+
+    /// Ohne Farbe ein Schablonenbild, das der Menüfarbe folgt; mit Farbe behält das Symbol sie auch im Menü.
+    private func symbol(_ name: String, color: NSColor? = nil, scale: NSImage.SymbolScale = .medium) -> NSImage? {
+        var configuration = NSImage.SymbolConfiguration(scale: scale)
+        if let color {
+            configuration = configuration.applying(.init(paletteColors: [color]))
+        }
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    }
+
+    private func item(_ title: String, _ action: Selector, symbol name: String? = nil, key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
+        item.image = name.flatMap { symbol($0) }
         return item
     }
 
-    private func disabled(_ title: String) -> NSMenuItem {
+    private func disabled(_ title: String, symbol name: String? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
+        item.image = name.flatMap { symbol($0) }
         return item
     }
 
@@ -191,6 +254,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             host.start()
         }
         updateIcon()
+    }
+
+    @objc private func toggleKeepAwake() {
+        settings.keepsHostAwake.toggle()
+        power.enabled = settings.keepsHostAwake
+    }
+
+    private func updateKeepAwake() {
+        power.host = host.state.keepAwakePhase
     }
 
     /// Rückfrage am Mac: Standard-Knopf und Zeitablauf lehnen ab.
